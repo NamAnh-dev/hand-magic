@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# Model MediaPipe tự tải khi chạy lần đầu (khoảng 8 MB)
+models/
+# Kết quả đo của người thử (có thể coi là dữ liệu cá nhân)
+results/
+# File tạm của công cụ kiểm tra chất lượng / độ phủ test
+.coverage
+.ruff_cache/

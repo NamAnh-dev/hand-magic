@@ -1,0 +1,6 @@
+# Thư viện cho Hand Magic
+mediapipe==1.4.0   # nhận diện 21 điểm trên bàn tay
+opencv-python>=4.8 # đọc webcam, vẽ hiệu ứng, mở cửa sổ
+numpy>=1.26
+pandas>=2.0        # gộp kết quả đo của nhiều người
+pytest>=8.0
