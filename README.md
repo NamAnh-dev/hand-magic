@@ -3,6 +3,8 @@
 > Ứng dụng Python dùng webcam để nhận diện bàn tay (MediaPipe), phân loại 4 cử chỉ
 > và biến chúng thành hiệu ứng hạt sáng. Có chế độ **đo độ chính xác trên người thật**.
 
+**In English:** A webcam app that tracks hands with MediaPipe, classifies 4 gestures with geometric rules and turns them into particle effects (about 30 ms per frame on the dev machine). It has a measurement mode to evaluate gesture accuracy and latency on real people; that study has not been run yet. Python, 32 tests.
+
 **Trạng thái:** bản 0.2, viết hoàn toàn bằng Python. Đã kiểm tra: model MediaPipe tải và chạy được
 (khoảng 30 ms mỗi khung hình trên máy phát triển), 32 test đều qua, `ruff` không báo lỗi.
 **Chưa thử với webcam và tay thật**, nên chưa có số độ chính xác.
@@ -14,7 +16,29 @@
 | 🤏 Chụm tay | Hút mọi hạt về chỗ chụm |
 | ✊ Nắm tay | Nổ tung (một lần, lúc vừa nắm) |
 
-## Cách chạy
+## Kết quả: đang chờ đo trên người thật
+
+| Đã đo | Giá trị |
+| --- | ---: |
+| Thời gian MediaPipe xử lý một khung hình (máy phát triển) | khoảng 30 ms |
+| Độ chính xác cử chỉ trên người thật | **chưa đo** |
+
+Phần "nghiêm túc" của project là đo trên người thật, theo kế hoạch ở mục "Bước tiếp theo".
+Chưa có số thì mình ghi là chưa có, không ước đoán.
+
+## Cách hoạt động
+
+```
+Webcam ──► tracker.py ──► 21 điểm / bàn tay ──► gestures.py ──► particles.py ──► cửa sổ OpenCV
+           (MediaPipe)                           (luật hình học)   (hiệu ứng)
+                                                        │
+                                                        └──► evaluation.py (khi bấm t) ──► results/*.csv
+```
+
+Điểm đáng chú ý: mọi khoảng cách đều được **chia cho kích thước bàn tay**, nên tay ở gần hay xa camera
+thì cử chỉ vẫn được nhận như nhau (có test kiểm tra điều này).
+
+## Chạy thử
 
 ```powershell
 cd hand-magic
@@ -38,14 +62,7 @@ Chạy test (không cần webcam):
 python -m pytest -v
 ```
 
-## Cách hoạt động
-
-```
-Webcam ──► tracker.py ──► 21 điểm / bàn tay ──► gestures.py ──► particles.py ──► cửa sổ OpenCV
-           (MediaPipe)                           (luật hình học)   (hiệu ứng)
-                                                        │
-                                                        └──► evaluation.py (khi bấm t) ──► results/*.csv
-```
+## Cấu trúc
 
 | File | Làm gì |
 | --- | --- |
@@ -57,15 +74,10 @@ Webcam ──► tracker.py ──► 21 điểm / bàn tay ──► gestures.p
 | `src/report.py` | Gộp kết quả đo của mọi người, in báo cáo. |
 | `tests/` | 32 test pytest, dùng bàn tay giả nên không cần webcam. |
 
-Điểm đáng chú ý: mọi khoảng cách đều được **chia cho kích thước bàn tay**, nên tay ở gần hay xa camera
-thì cử chỉ vẫn được nhận như nhau (có test kiểm tra điều này).
+## Nguyên tắc an toàn và riêng tư
 
-## Kế hoạch đo (phần "nghiêm túc" của project)
-
-1. Mời 5–10 người chưa từng thử, mỗi người chạy một buổi đo (phím **t**) với mã ẩn danh riêng.
-2. `python -m src.report`: độ chính xác theo cử chỉ và theo người, bảng nhầm lẫn, độ trễ trung vị.
-3. Xem cử chỉ nào hay bị nhầm với cử chỉ nào, vì sao, chỉnh ngưỡng rồi đo lại **trên người mới**.
-4. (Bước sau) Thay luật bằng một model nhỏ học từ 21 điểm, so với luật trên người chưa thấy.
+Hình ảnh từ camera chỉ được xử lý trên máy, không lưu và không gửi đi đâu.
+File CSV kết quả chỉ chứa mã người thử ẩn danh, cử chỉ và độ trễ.
 
 ## Giới hạn đã biết
 
@@ -78,7 +90,13 @@ thì cử chỉ vẫn được nhận như nhau (có test kiểm tra điều nà
 - Chữ trên cửa sổ OpenCV không có dấu, vì hàm vẽ chữ của OpenCV không hỗ trợ tiếng Việt.
 - Bạn bè phải chạy trên máy (không mở link là chơi được như bản web). Để khoe, quay video demo.
 
-## Riêng tư
+## Bước tiếp theo
 
-Hình ảnh từ camera chỉ được xử lý trên máy, không lưu và không gửi đi đâu.
-File CSV kết quả chỉ chứa mã người thử ẩn danh, cử chỉ và độ trễ.
+1. Mời 5–10 người chưa từng thử, mỗi người chạy một buổi đo (phím **t**) với mã ẩn danh riêng.
+2. `python -m src.report`: độ chính xác theo cử chỉ và theo người, bảng nhầm lẫn, độ trễ trung vị.
+3. Xem cử chỉ nào hay bị nhầm với cử chỉ nào, vì sao, chỉnh ngưỡng rồi đo lại **trên người mới**.
+4. Thay luật bằng một model nhỏ học từ 21 điểm, so với luật trên người chưa thấy.
+
+## Giấy phép
+
+Code dùng giấy phép [MIT](LICENSE). Dữ liệu và model bên thứ ba giữ giấy phép riêng của nguồn gốc.
