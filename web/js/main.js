@@ -342,6 +342,21 @@ function step(dt) {
     headY: head.y + 6,
   });
 
+  // Số liệu cho công cụ tự kiểm tra (web/tools/thu_webcam_gia.py): ghi từng khung vào app.debugLog
+  window.app.debug = {
+    t: Math.round(performance.now()),
+    present: !!h.present,
+    fresh: !!h.fresh,
+    tips: tips ? tips.map((p) => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]) : null,
+    curls: robot.pull.map((v) => Math.round(v * 100) / 100),
+    shape: h.present ? h.gesture.shape : null,
+    state: robot.state,
+  };
+  if (window.app.debugLog) {
+    window.app.debugLog.push(window.app.debug);
+    if (window.app.debugLog.length > 3000) window.app.debugLog.shift();
+  }
+
   perf.add("step", performance.now() - stepStart);
   perfTimer += dt;
   if (perfShown && perfTimer > 0.25) {
@@ -357,7 +372,7 @@ function loop() {
 
 // Cho công cụ quay GIF (web/tools/quay_gif.py) và để thử trên console.
 // Chế độ ?quay=1: không tự chạy, công cụ gọi app.step(1/24) từng khung để GIF đều và lặp lại được.
-window.app = { robot, hud, keys, step, getHand: () => hand };
+window.app = { robot, hud, keys, step, perf, getHand: () => hand };
 
 const styleParam = params.get("kieu") || localStorage.getItem("kieu") || DEFAULT_STYLE;
 robot
