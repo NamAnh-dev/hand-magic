@@ -8,8 +8,11 @@ Chạy (từ thư mục hand-magic):
     python -m src.runner.game --control ai --model models/ai_chuan_50.pt      # xem AI tự chơi
     python -m src.runner.game --kind la                         # màn "lạ": vật cản khó hơn
 
-Phím: R = chơi lại màn này, N = sang màn khác, Esc = thoát.
-Mỗi màn có 1,5 giây đếm ngược trước khi bắt đầu (lúc này chưa ghi dữ liệu).
+Phím: Space = bắt đầu, R = chơi lại màn này, N = sang màn khác,
+      C = bật / tắt "cửa sổ nhảy an toàn", Esc = thoát.
+Mỗi màn có 3 giây đếm ngược trước khi bắt đầu (lúc này chưa ghi dữ liệu).
+
+File này lo phần chơi (ai điều khiển, khi nào ghi dữ liệu). Phần vẽ nằm trong visuals.py.
 """
 
 import argparse
@@ -21,113 +24,19 @@ from src.runner.controls import action_from_gesture, action_from_keys
 from src.runner.demo_player import ScriptedPlayer
 from src.runner.episodes import Episode, finish_episode, save_episode
 from src.runner.level import LEVEL_KINDS, make_level
-from src.runner.world import (
-    FELL,
-    FPS,
-    HIT_SPIKE,
-    JUMP,
-    PLAYER_HEIGHT,
-    PLAYER_WIDTH,
-    RUN,
-    STAND,
-    SUCCESS,
-    TIMEOUT,
-    RunnerWorld,
+from src.runner.visuals import (  # noqa: F401  (ACTION_LABELS, OUTCOME_TEXT dùng lại ở record_gif.py)
+    ACTION_LABELS,
+    HEIGHT,
+    OUTCOME_TEXT,
+    WIDTH,
+    Renderer,
+    ViewInfo,
 )
+from src.runner.world import FPS, RUN, SUCCESS, RunnerWorld
 
-WIDTH, HEIGHT = 960, 420
-GROUND_Y = 330             # mặt đất nằm ở hàng pixel này trên màn hình
-CAMERA_LEAD = 220          # nhân vật đứng cách mép trái màn hình bấy nhiêu pixel
-COUNTDOWN_FRAMES = 45      # 1,5 giây
-RESULT_FRAMES = 60         # hiện kết quả 2 giây rồi sang màn mới
-
-SKY = (24, 28, 48)
-GROUND = (70, 120, 80)
-DIRT = (50, 70, 50)
-SPIKE_COLOR = (230, 70, 70)
-PLAYER_COLOR = (90, 180, 255)
-FLAG = (250, 220, 90)
-WHITE = (240, 240, 240)
-
-ACTION_LABELS = {STAND: "đứng", RUN: "chạy", JUMP: "nhảy"}
-
-OUTCOME_TEXT = {
-    SUCCESS: "Qua màn!",
-    HIT_SPIKE: "Chạm gai",
-    FELL: "Rơi xuống hố",
-    TIMEOUT: "Hết giờ",
-}
-
-
-# ---------------------------------------------------------------------------
-# Vẽ
-# ---------------------------------------------------------------------------
-
-class Renderer:
-    """Vẽ thế giới lên một pygame.Surface. Không cần cửa sổ thật nên test được."""
-
-    def __init__(self, surface: pygame.Surface):
-        pygame.font.init()
-        self.surface = surface
-        self.font = pygame.font.SysFont("segoeui,arial", 20)
-        self.big_font = pygame.font.SysFont("segoeui,arial", 44, bold=True)
-
-    def to_screen(self, x: float, y: float, camera_x: float) -> tuple[int, int]:
-        """Toạ độ vật lý (y hướng lên) -> pixel màn hình (y hướng xuống)."""
-        return int(x - camera_x), int(GROUND_Y - y)
-
-    def draw(self, world: RunnerWorld, hud: list[str], banner: str | None = None, camera_frame=None) -> None:
-        camera_x = world.x - CAMERA_LEAD
-        self.surface.fill(SKY)
-        self._draw_ground(world, camera_x)
-        self._draw_spikes(world, camera_x)
-        self._draw_finish(world, camera_x)
-        self._draw_player(world, camera_x)
-        for i, line in enumerate(hud):
-            self.surface.blit(self.font.render(line, True, WHITE), (14, 10 + 26 * i))
-        if camera_frame is not None:
-            self._draw_camera(camera_frame)
-        if banner:
-            text = self.big_font.render(banner, True, FLAG)
-            self.surface.blit(text, text.get_rect(center=(WIDTH // 2, 150)))
-
-    def _draw_ground(self, world, camera_x) -> None:
-        for start, end in world.ground_pieces():
-            left, top = self.to_screen(start, 0, camera_x)
-            right, _ = self.to_screen(end, 0, camera_x)
-            pygame.draw.rect(self.surface, DIRT, (left, top, right - left, HEIGHT - top))
-            pygame.draw.rect(self.surface, GROUND, (left, top, right - left, 8))
-
-    def _draw_spikes(self, world, camera_x) -> None:
-        """Mỗi khối gai vẽ thành một hàng tam giác nhọn."""
-        for obstacle in world.level.obstacles:
-            if obstacle.kind != "spike":
-                continue
-            teeth = max(1, round(obstacle.width / 14))
-            tooth = obstacle.width / teeth
-            for i in range(teeth):
-                x0 = obstacle.x + i * tooth
-                points = [self.to_screen(x0, 0, camera_x), self.to_screen(x0 + tooth, 0, camera_x),
-                          self.to_screen(x0 + tooth / 2, obstacle.height, camera_x)]
-                pygame.draw.polygon(self.surface, SPIKE_COLOR, points)
-
-    def _draw_finish(self, world, camera_x) -> None:
-        x, y = self.to_screen(world.level.finish_x, 0, camera_x)
-        pygame.draw.line(self.surface, WHITE, (x, y), (x, y - 90), 3)
-        pygame.draw.polygon(self.surface, FLAG, [(x, y - 90), (x + 34, y - 78), (x, y - 66)])
-
-    def _draw_player(self, world, camera_x) -> None:
-        left, top = self.to_screen(world.back, world.bottom + PLAYER_HEIGHT, camera_x)
-        body = (left, top, PLAYER_WIDTH, PLAYER_HEIGHT)
-        pygame.draw.rect(self.surface, PLAYER_COLOR, body, border_radius=6)
-        pygame.draw.circle(self.surface, SKY, (left + PLAYER_WIDTH - 8, top + 11), 3)   # mắt nhìn phía trước
-
-    def _draw_camera(self, frame_rgb) -> None:
-        """Ảnh webcam nhỏ ở góc phải trên, để người chơi thấy tay mình."""
-        height, width = frame_rgb.shape[:2]
-        image = pygame.image.frombuffer(frame_rgb.tobytes(), (width, height), "RGB")
-        image = pygame.transform.smoothscale(image, (240, 180))
-        self.surface.blit(image, (WIDTH - 250, 10))
+COUNTDOWN_FRAMES = 3 * FPS   # 3 giây
+RESULT_FRAMES = 75           # hiện kết quả 2,5 giây rồi sang màn mới
+OPEN_HAND_TO_START = 15      # giữ tay xoè nửa giây ở màn hình đầu để bắt đầu
 
 
 # ---------------------------------------------------------------------------
@@ -196,60 +105,76 @@ def main():
 
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
-    pygame.display.set_caption("Hand Magic v2: day AI bang tay")
+    pygame.display.set_caption("Dạy AI bằng tay")
     renderer, clock = Renderer(screen), pygame.time.Clock()
     control = make_control(args)
+    is_hand = isinstance(control, HandControl)
 
-    seed, saved = args.seed, 0
+    view = ViewInfo(mode=args.control, level_kind=args.kind, recording=bool(args.record),
+                    show_window=args.control in ("code", "ai"), title_screen=True)
+    seed = args.seed
     world, episode = new_round(seed, args.kind)
-    countdown, result_timer, action = COUNTDOWN_FRAMES, 0, 0
+    countdown, result_timer, open_hand_frames = COUNTDOWN_FRAMES, 0, 0
     running = True
     while running:
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
                 running = False
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE and view.title_screen:
+                view.title_screen = False
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_c:
+                view.show_window = not view.show_window
             elif event.type == pygame.KEYDOWN and event.key in (pygame.K_r, pygame.K_n):
                 if event.key == pygame.K_n:
                     seed += 1
                 world, episode = new_round(seed, args.kind)
                 countdown, result_timer = COUNTDOWN_FRAMES, 0
 
-        banner = None
-        if countdown > 0:
+        if is_hand:
+            view.gesture, view.camera_frame = control.hand.latest()
+
+        view.countdown = None
+        if view.title_screen:
+            # Ở màn hình đầu, giữ tay xoè một lúc cũng bắt đầu được (khỏi phải với tay ra bàn phím)
+            open_hand_frames = open_hand_frames + 1 if view.gesture == "open" else 0
+            if open_hand_frames >= OPEN_HAND_TO_START:
+                view.title_screen = False
+        elif countdown > 0:
             countdown -= 1
-            banner = f"Sẵn sàng... {countdown // FPS + 1}"
+            view.countdown = countdown // FPS + 1
         elif world.outcome is None:
-            action = control.act(world)
+            view.action = control.act(world)
+            view.probabilities = getattr(control, "last_probabilities", None)
             episode.observations.append(world.observation())
-            episode.actions.append(action)
-            world.step(action)
+            episode.actions.append(view.action)
+            world.step(view.action)
+            if world.outcome is not None:           # vừa kết thúc lượt: cập nhật điểm phiên chơi, ghi dữ liệu
+                view.runs += 1
+                if world.outcome == SUCCESS:
+                    view.wins += 1
+                if args.record:
+                    episode.source = control.source
+                    finish_episode(episode, world)
+                    save_episode(Path(args.record), episode)
+                    view.saved += 1
         else:
-            banner = OUTCOME_TEXT[world.outcome]
-            if result_timer == 0 and args.record:
-                episode.source = control.source
-                finish_episode(episode, world)
-                save_episode(Path(args.record), episode)
-                saved += 1
             result_timer += 1
             if result_timer >= RESULT_FRAMES:
                 seed += 1
                 world, episode = new_round(seed, args.kind)
                 countdown, result_timer = COUNTDOWN_FRAMES, 0
+                view.action, view.probabilities = RUN, None
 
-        hud = [f"Màn {seed} ({args.kind}) | điều khiển: {args.control} | hành động: {ACTION_LABELS[action]}",
-               f"Đã vượt {world.obstacles_passed()}/{len(world.level.obstacles)} vật cản",
-               f"Đã ghi {saved} lượt" if args.record else "Không ghi (thêm --record <thư mục> để ghi)",
-               "R: chơi lại   N: màn khác   Esc: thoát"]
-        camera_frame = control.hand.latest()[1] if isinstance(control, HandControl) else None
-        renderer.draw(world, hud, banner, camera_frame)
+        view.level_seed = seed
+        renderer.draw(world, view)
         pygame.display.flip()
         clock.tick(FPS)
 
-    if isinstance(control, HandControl):
+    if is_hand:
         control.hand.stop()
     pygame.quit()
     if args.record:
-        print(f"Đã ghi {saved} lượt vào {args.record}")
+        print(f"Đã ghi {view.saved} lượt vào {args.record}")
 
 
 if __name__ == "__main__":

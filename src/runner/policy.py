@@ -92,13 +92,15 @@ class PolicyPlayer:
         self.model = model
         self.sample = sample
         self.generator = torch.Generator().manual_seed(seed)
+        self.last_probabilities: list[float] | None = None   # để game hiện khung "AI đang nghĩ"
 
     def act(self, world: RunnerWorld) -> int:
         with torch.no_grad():
             x = torch.tensor([world.observation()], dtype=torch.float32)
             scores = self.model(x)
+        probabilities = torch.softmax(scores, dim=1)
+        self.last_probabilities = probabilities[0].tolist()
         if self.sample:
-            probabilities = torch.softmax(scores, dim=1)
             return int(torch.multinomial(probabilities, 1, generator=self.generator).item())
         return int(scores.argmax(dim=1).item())
 

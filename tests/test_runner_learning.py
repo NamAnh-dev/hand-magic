@@ -201,17 +201,29 @@ def test_tiny_experiment_writes_a_report(tmp_path):
 # Vẽ game (không mở cửa sổ thật)
 # ---------------------------------------------------------------------------
 
-def test_renderer_draws_without_a_window():
+def test_renderer_draws_every_screen_without_a_window():
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     import pygame
 
-    from src.runner.game import HEIGHT, WIDTH, Renderer, new_round
+    from src.runner.game import new_round
+    from src.runner.visuals import HEIGHT, WIDTH, Renderer, ViewInfo
 
     pygame.init()
     surface = pygame.Surface((WIDTH, HEIGHT))
+    renderer = Renderer(surface)
     world, _ = new_round(1, "thuong")
-    for _ in range(30):
-        world.step(RUN)
-    Renderer(surface).draw(world, ["Màn 1"], banner="Qua màn!", camera_frame=np.zeros((48, 64, 3), np.uint8))
-    assert surface.get_at((5, HEIGHT - 5))[:3] != (0, 0, 0)   # đã tô màu đất ở góc dưới
+    camera = np.zeros((48, 64, 3), np.uint8)
+    views = [ViewInfo(title_screen=True),
+             ViewInfo(mode="tay", gesture="open", camera_frame=camera, countdown=3),
+             ViewInfo(mode="ai", probabilities=[0.1, 0.5, 0.4], show_window=True, recording=True, saved=4),
+             ViewInfo(mode="code"), ViewInfo(mode="ban_phim")]
+    for view in views:
+        renderer.draw(world, view)
+    while not world.step(RUN).done:          # chạy thẳng vào vật cản đầu tiên: hiệu ứng thua, bảng kết quả
+        renderer.draw(world, views[2])
+    for _ in range(15):
+        renderer.draw(world, views[2])
+    assert world.outcome in (HIT_SPIKE, FELL)
+    assert renderer.particles.particles      # có mảnh vỡ bay ra
+    assert surface.get_at((5, HEIGHT - 5))[:3] != (0, 0, 0)
     pygame.quit()
