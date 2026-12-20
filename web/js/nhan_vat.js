@@ -91,6 +91,8 @@ function decorate(material, { rim = null, seams = null, scan = null } = {}) {
     shader.uniforms.rimStrength = { value: rim ? rim.strength : 0 };
     shader.uniforms.seamColor = { value: new THREE.Color(seams ? seams.color : 0x000000) };
     shader.uniforms.seamStrength = { value: seams ? seams.strength : 0 };
+    // Khắc tối chỗ đường ghép (cho vỏ sáng màu, nếu không viền sáng sẽ chìm vào nền trắng)
+    shader.uniforms.seamDarken = { value: seams && seams.darken ? seams.darken : 0 };
     shader.uniforms.scanStrength = { value: scan ? scan.strength : 0 };
     shader.uniforms.scanColor = { value: new THREE.Color(scan ? scan.color : 0x000000) };
 
@@ -99,12 +101,22 @@ function decorate(material, { rim = null, seams = null, scan = null } = {}) {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBindPos = position;");
 
     shader.fragmentShader = shader.fragmentShader
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - seamDarken * seamMask();")
       .replace(
         "void main() {",
         `varying vec3 vBindPos;
         uniform float uTime;
         uniform vec3 rimColor; uniform float rimStrength;
-        uniform vec3 seamColor; uniform float seamStrength;
+        uniform vec3 seamColor; uniform float seamStrength; uniform float seamDarken;
+        // Mặt nạ đường ghép: đường ngang cách nhau 11 cm (bỏ phần đầu) + một đường dọc giữa ngực
+        float seamMask() {
+          float gap = 11.0;
+          float dRing = abs(fract(vBindPos.y / gap + 0.5) - 0.5) * gap;
+          float ring = (1.0 - smoothstep(0.15, 0.55, dRing)) * (1.0 - step(152.0, vBindPos.y));
+          float front = step(0.0, vBindPos.z) * step(95.0, vBindPos.y) * step(vBindPos.y, 150.0);
+          float center = front * (1.0 - smoothstep(0.2, 0.6, abs(vBindPos.x)));
+          return max(ring, center);
+        }
         uniform vec3 scanColor; uniform float scanStrength;
         void main() {`,
       )
@@ -114,16 +126,9 @@ function decorate(material, { rim = null, seams = null, scan = null } = {}) {
         float rim = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.2);
         totalEmissiveRadiance += rimColor * rim * rimStrength;
 
-        // Đường ghép ngang, cách nhau 11 cm; thêm một đường dọc giữa thân phía trước.
-        float gap = 11.0;
-        float dRing = abs(fract(vBindPos.y / gap + 0.5) - 0.5) * gap;
-        // Không vẽ trên đầu (từ cổ trở lên) để kính mặt nổi bật
-        float ring = (1.0 - smoothstep(0.15, 0.55, dRing)) * (1.0 - step(152.0, vBindPos.y));
-        float front = step(0.0, vBindPos.z) * step(95.0, vBindPos.y) * step(vBindPos.y, 150.0);
-        float center = front * (1.0 - smoothstep(0.2, 0.6, abs(vBindPos.x)));
         // Nhịp sáng chạy từ chân lên đầu
         float pulse = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(vBindPos.y * 0.06 - uTime * 2.6), 3.0);
-        totalEmissiveRadiance += seamColor * max(ring, center) * seamStrength * pulse;
+        totalEmissiveRadiance += seamColor * seamMask() * seamStrength * pulse;
 
         // Vạch quét hologram: sọc mảnh chạy lên + một dải sáng lớn quét qua người
         float lines = 0.5 + 0.5 * sin(vBindPos.y * 2.2 - uTime * 8.0);
@@ -171,6 +176,22 @@ const metal = (color, extra = {}) =>
   new THREE.MeshPhysicalMaterial({ color, metalness: 0.8, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12, ...extra });
 
 export const STYLES = {
+  trang_xanh: {
+    name: "Trắng cyan",
+    shell: () =>
+      decorate(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xf3f2ef,
+          metalness: 0.05,
+          roughness: 0.3,
+          clearcoat: 1,
+          clearcoatRoughness: 0.06,
+        }),
+        { rim: { color: 0x7fe8ff, strength: 0.3 }, seams: { color: 0x10c8ff, strength: 2.2, darken: 0.9 } },
+      ),
+    joints: () => decorate(metal(0x1a1c22, { roughness: 0.35 }), { rim: { color: 0x3fe0ff, strength: 1.0 } }),
+    glow: 0x4fe6ff,
+  },
   trang_cam: {
     name: "Trắng cam",
     shell: () =>
@@ -242,7 +263,7 @@ export const STYLES = {
   },
 };
 
-export const DEFAULT_STYLE = "trang_cam";
+export const DEFAULT_STYLE = "trang_xanh";
 
 export function applyStyle(character, key) {
   const style = STYLES[key] || STYLES[DEFAULT_STYLE];

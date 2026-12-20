@@ -135,8 +135,14 @@ const KEY_MOVES = {
   KeyW: "vay",
   KeyD: "mua",
 };
-// Phím 1 / 2 / 3 / 4: đổi kiểu vẻ ngoài ngay khi đang chơi
-const STYLE_KEYS = { Digit1: "trang_cam", Digit2: "xanh_dem", Digit3: "den_cam", Digit4: "hologram" };
+// Phím 1 – 5: đổi kiểu vẻ ngoài ngay khi đang chơi
+const STYLE_KEYS = {
+  Digit1: "trang_xanh",
+  Digit2: "trang_cam",
+  Digit3: "xanh_dem",
+  Digit4: "den_cam",
+  Digit5: "hologram",
+};
 addEventListener("keydown", (e) => {
   if (e.code === "KeyH") {
     const help = document.getElementById("help");
