@@ -61,7 +61,7 @@ def main():
         page = browser.new_page(viewport={"width": 1280, "height": 720})
         page.goto(args.url)
         page.wait_for_function("window.app && window.app.ready", timeout=120000)
-        mode = page.evaluate("app.getHand().mode")
+        mode = page.evaluate("app.getHand().mode + ' / ' + app.getHand().engine")
         print("chế độ:", mode)
         page.keyboard.press("KeyP")  # bật bảng đo
 

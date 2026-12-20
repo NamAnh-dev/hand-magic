@@ -5,9 +5,9 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Robot, HEIGHT } from "./robot.js";
 import { STYLES, DEFAULT_STYLE, shaderTime } from "./nhan_vat.js";
 import { WebcamHand, MouseHand } from "./hand.js";
-import { FlickDetector, commandFromHand, handTilt, fingerCurls } from "./gestures.js";
+import { FlickDetector, commandFromHand, handTilt, fingerCurls, TiltCalibrator } from "./gestures.js";
 import { drawStrings } from "./strings.js";
-import { HandPredictor, PerfMeter } from "./motion.js";
+import { HandPredictor, PerfMeter, smoothPoints } from "./motion.js";
 import { Hud } from "./hud.js";
 
 const params = new URLSearchParams(location.search);
@@ -117,15 +117,23 @@ function useStyle(key) {
 const hud = new Hud();
 const robot = new Robot(scene);
 const flick = new FlickDetector();
+const tiltCalibrator = new TiltCalibrator(); // mốc "tay thẳng" riêng cho người chơi, lấy lại mỗi lần tay xuất hiện
 
 let hand;
 async function startHand() {
   if (params.get("mode") !== "chuot") {
     try {
-      hand = new WebcamHand(document.getElementById("webcam"));
+      // ?luong=chinh: chạy MediaPipe trên luồng chính (cách cũ) để so sánh tốc độ
+      // ?mp=gpu: trong Worker thử card đồ hoạ trước (mặc định thử CPU trước, đo nhanh hơn trên máy thử)
+      const delegates = params.get("mp") === "gpu" ? ["GPU", "CPU"] : ["CPU", "GPU"];
+      hand = new WebcamHand(document.getElementById("webcam"), {
+        useWorker: params.get("luong") !== "chinh",
+        delegates,
+        sendWidth: Number(params.get("anh")) || 480,
+      });
       hud.write("booting hand_tracker (mediapipe) ...");
       await hand.start();
-      hud.write("[ok] webcam ready · show your hand");
+      hud.write(`[ok] webcam ready (${hand.engine}) · show your hand`);
       return;
     } catch (err) {
       hud.write(`[warn] no camera (${err.name || "error"}) -> mouse mode`);
@@ -205,7 +213,8 @@ function showPerf() {
   perfBox.textContent =
     `vẽ: ${f.p50 ? (1000 / f.p50).toFixed(0) : "-"} khung/giây · khung chậm (>25 ms): ${slow}/${f.count}\n` +
     `mỗi khung: p50 ${f.p50.toFixed(1)} · p95 ${f.p95.toFixed(1)} · max ${f.max.toFixed(0)} ms\n` +
-    `nhận tay: p50 ${d.p50.toFixed(1)} · p95 ${d.p95.toFixed(1)} · max ${d.max.toFixed(0)} ms (${d.count} lần)\n` +
+    `nhận tay (${hand && hand.engine ? hand.engine : "-"}): p50 ${d.p50.toFixed(1)} · p95 ${d.p95.toFixed(1)} ms` +
+    ` · ${d.count} lần\n` +
     `tính + vẽ 3D: p50 ${s.p50.toFixed(1)} · p95 ${s.p95.toFixed(1)} ms`;
 }
 
@@ -214,7 +223,9 @@ const clock = new THREE.Clock();
 let present = false;
 let lastShape = null;
 let lastTips = null;
-let lastPalm = null; // vị trí lòng bàn tay ở mẫu trước (để tính vận tốc lắc)
+let lastPalm = null;
+let shownTips = null; // vị trí đầu ngón đang hiển thị (đã làm mượt)
+let currentTilt = 0; // độ nghiêng tay so với mốc "tay thẳng" (độ) // vị trí lòng bàn tay ở mẫu trước (để tính vận tốc lắc)
 let stringAlpha = 0;
 
 // Một bước mô phỏng + vẽ. dt: số giây trôi qua kể từ bước trước.
@@ -234,7 +245,9 @@ function step(dt) {
   // Mẫu tay mới (30 lần/giây) đưa vào bộ đoán; lúc vẽ (60 lần/giây) lấy vị trí đoán.
   if (h.present && h.fresh) predictor.add(h.sampleTime, h.tips);
   if (!h.present) predictor.reset();
-  const tips = h.present ? predictor.at(now) || h.tips : null;
+  const predicted = h.present ? predictor.at(now) || h.tips : null;
+  shownTips = predicted ? smoothPoints(shownTips, predicted, dt) : null;
+  const tips = shownTips;
   if (h.present !== present) {
     present = h.present;
     hud.setTracking(present, hand && hand.mode);
@@ -243,6 +256,7 @@ function step(dt) {
       hud.glitch(320);
       flick.reset();
       predictor.reset();
+      tiltCalibrator.reset();
     } else {
       hud.write(hand.mode === "chuot" ? "[ok] mouse tracked" : "[ok] hand tracked");
       hud.glitch(140);
@@ -259,10 +273,11 @@ function step(dt) {
     // Cử chỉ dùng bộ lọc nhạy; chỉ xét khi có mẫu mới để thời gian đo vận tốc là lúc chụp khung thật.
     const g = h.gesture;
     const flicked = h.fresh ? flick.update(h.sampleTime, g.palm.y, g.size) : false;
+    if (h.fresh && hand.mode === "tay") currentTilt = tiltCalibrator.add(handTilt(g.points));
     const cmd = commandFromHand({
       shape: g.shape,
       flick: flicked,
-      tilt: hand.mode === "tay" ? handTilt(g.points) : null,
+      tilt: hand.mode === "tay" ? currentTilt : null,
       palmX: g.palm.x / width,
       robotX: robotScreen.x / width,
       lastShape,

@@ -7,8 +7,11 @@
 
 // ---------- 1. Đoán vị trí tay giữa hai khung webcam ----------
 export class HandPredictor {
-  constructor({ maxAhead = 0.045, maxSpeed = 4000 } = {}) {
-    this.maxAhead = maxAhead; // đoán trước tối đa ngần này giây (ChatGPT gợi ý 30–50 ms)
+  constructor({ maxAhead = 0.1, maxSpeed = 4000 } = {}) {
+    // Đoán trước tối đa ngần này giây, và không quá khoảng cách giữa hai mẫu gần nhất.
+    // (ChatGPT gợi ý 30–50 ms cho webcam 30 mẫu/giây; trên máy thử, nhận tay chạy ở Worker chỉ ~14 mẫu/giây
+    // nên cần đoán xa hơn, tới hết khoảng trống giữa hai mẫu.)
+    this.maxAhead = maxAhead;
     this.maxSpeed = maxSpeed; // vận tốc tối đa (điểm ảnh / giây), tránh đoán quá đà khi nhận tay bị nhảy
     this.prev = null;
     this.last = null;
@@ -32,7 +35,7 @@ export class HandPredictor {
     if (!this.prev) return this.last.points;
     const span = this.last.time - this.prev.time;
     if (span <= 0 || span > 0.2) return this.last.points; // hai mẫu cách quá xa: không đoán
-    const ahead = Math.max(0, Math.min(now - this.last.time, this.maxAhead));
+    const ahead = Math.max(0, Math.min(now - this.last.time, this.maxAhead, span));
     return this.last.points.map((p, i) => {
       const q = this.prev.points[i];
       let vx = (p.x - q.x) / span;
@@ -45,6 +48,14 @@ export class HandPredictor {
       return { x: p.x + vx * ahead, y: p.y + vy * ahead };
     });
   }
+}
+
+// Làm mượt vị trí hiển thị: mỗi khung vẽ, điểm hiển thị tiến dần về điểm đích (giảm chấn mũ).
+// Khi có mẫu tay mới và vị trí đoán bị lệch, điểm hiển thị trượt tới chứ không nhảy.
+export function smoothPoints(shown, target, dt, rate = 22) {
+  if (!shown || shown.length !== target.length) return target.map((p) => ({ x: p.x, y: p.y }));
+  const k = 1 - Math.exp(-rate * dt);
+  return shown.map((p, i) => ({ x: p.x + (target[i].x - p.x) * k, y: p.y + (target[i].y - p.y) * k }));
 }
 
 // ---------- 2. Ngắt hay chờ động tác ----------

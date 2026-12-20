@@ -95,6 +95,37 @@ export function handTilt(points) {
   return (Math.atan2(dx, dy) * 180) / Math.PI;
 }
 
+// Lấy mốc "tay thẳng" riêng cho từng người.
+// Bàn tay giơ tự nhiên thường hơi nghiêng (tay phải hay ngả vào giữa), nếu so với phương thẳng đứng tuyệt đối
+// thì robot cứ tự đi về một phía. Nên: lúc tay mới xuất hiện, lấy trung vị của vài mẫu đầu làm mốc;
+// sau đó khi tay gần mốc (chưa phải đang cố nghiêng để đi) thì mốc trôi chậm theo tay để tự chỉnh lại.
+export class TiltCalibrator {
+  constructor({ samples = 12, nearBand = 10, adaptRate = 0.03 } = {}) {
+    this.samples = samples; // số mẫu đầu để lấy mốc (~0,4 giây ở 30 mẫu/giây)
+    this.nearBand = nearBand; // lệch ít hơn ngần này độ thì coi là "đang để thẳng"
+    this.adaptRate = adaptRate; // mỗi mẫu, mốc tiến về tay ngần này phần (chỉ khi đang để thẳng)
+    this.reset();
+  }
+
+  reset() {
+    this.collected = [];
+    this.baseline = null;
+  }
+
+  // Nhận độ nghiêng tuyệt đối (độ), trả về độ nghiêng so với mốc. Lúc đang lấy mốc thì trả 0.
+  add(tilt) {
+    if (this.baseline === null) {
+      this.collected.push(tilt);
+      if (this.collected.length < this.samples) return 0;
+      const sorted = [...this.collected].sort((a, b) => a - b);
+      this.baseline = sorted[Math.floor(sorted.length / 2)];
+    }
+    const relative = tilt - this.baseline;
+    if (Math.abs(relative) < this.nearBand) this.baseline += relative * this.adaptRate;
+    return relative;
+  }
+}
+
 // Phát hiện "hất tay lên": tâm bàn tay đi lên nhanh.
 // Giữ lịch sử vài khung hình gần nhất; tốc độ tính theo số cỡ bàn tay mỗi giây.
 export class FlickDetector {
@@ -195,8 +226,8 @@ export function commandFromHand({ shape, flick, tilt = null, palmX = 0.5, robotX
   let move = 0;
   if (tilt !== null) {
     // Webcam: nghiêng tay để đi, nghiêng nhiều thì chạy. Tay để đâu cũng được (bên cạnh robot như video).
-    const deadZone = 14; // độ: tay hơi nghiêng tự nhiên thì robot vẫn đứng yên
-    const full = 40; // nghiêng tới ngần này độ thì chạy hết tốc độ
+    const deadZone = 16; // độ (so với mốc tay thẳng của người chơi): nghiêng ít thì robot vẫn đứng yên
+    const full = 42; // nghiêng tới ngần này độ thì chạy hết tốc độ
     if (Math.abs(tilt) > deadZone) {
       move = Math.sign(tilt) * Math.min(1, (Math.abs(tilt) - deadZone) / (full - deadZone));
     }

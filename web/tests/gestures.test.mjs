@@ -9,6 +9,8 @@ import {
   OneEuroFilter,
   commandFromHand,
   handTilt,
+  fingerCurls,
+  TiltCalibrator,
 } from "../js/gestures.js";
 
 // Tạo 21 điểm bàn tay giả, lòng bàn tay hướng camera, cổ tay ở dưới.
@@ -147,7 +149,7 @@ test("đo độ nghiêng bàn tay", () => {
 test("webcam: nghiêng tay để đi, tay để đâu cũng không ảnh hưởng", () => {
   const cmd = (tilt, palmX) => commandFromHand({ shape: "xoe", flick: false, tilt, palmX, robotX: 0.2 }).move;
   assert.equal(cmd(5, 0.9), 0); // tay thẳng, để xa bên phải: robot vẫn đứng
-  assert.ok(cmd(25, 0.9) > 0.3 && cmd(25, 0.9) < 1); // nghiêng phải vừa: đi
+  assert.ok(cmd(27, 0.9) > 0.3 && cmd(27, 0.9) < 1); // nghiêng phải vừa: đi
   assert.equal(cmd(-50, 0.9), -1); // nghiêng trái nhiều: chạy sang trái
 });
 
@@ -172,4 +174,42 @@ test("nắm tay thì robot bị nhấc lên và đứng yên", () => {
   const cmd = commandFromHand({ shape: "nam", flick: false, palmX: 0.9, robotX: 0.2 });
   assert.equal(cmd.lift, true);
   assert.equal(cmd.move, 0);
+});
+
+test("độ gập ngón: xoè thì gần 0, nắm thì gần 1", () => {
+  const open = fingerCurls(makeHand([true, true, true, true, true]));
+  const fist = fingerCurls(makeHand([false, false, false, false, false]));
+  for (let f = 1; f < 5; f++) {
+    assert.ok(open[f] < 0.2, `ngón ${f} xoè mà gập ${open[f]}`);
+    assert.ok(fist[f] > 0.8, `ngón ${f} nắm mà gập ${fist[f]}`);
+  }
+});
+
+test("độ gập ngón: chỉ gập ngón út thì chỉ ngón út cao", () => {
+  const c = fingerCurls(makeHand([true, true, true, true, false]));
+  assert.ok(c[4] > 0.8);
+  assert.ok(c[1] < 0.2 && c[2] < 0.2 && c[3] < 0.2);
+});
+
+test("mốc tay thẳng: tay giơ tự nhiên hơi nghiêng 20 độ thì robot không tự đi", () => {
+  const c = new TiltCalibrator();
+  let rel = 0;
+  for (let i = 0; i < 60; i++) rel = c.add(-20 + Math.sin(i) * 2); // để yên, hơi rung
+  const move = commandFromHand({ shape: "xoe", flick: false, tilt: rel }).move;
+  assert.equal(move, 0);
+});
+
+test("mốc tay thẳng: nghiêng thật so với mốc thì vẫn đi đúng chiều", () => {
+  const c = new TiltCalibrator();
+  for (let i = 0; i < 20; i++) c.add(-20);
+  const rel = c.add(-20 + 35); // nghiêng sang phải 35 độ so với lúc đầu
+  assert.ok(commandFromHand({ shape: "xoe", flick: false, tilt: rel }).move > 0.5);
+});
+
+test("mốc tay thẳng: đang nghiêng để đi thì mốc không bị kéo theo", () => {
+  const c = new TiltCalibrator();
+  for (let i = 0; i < 20; i++) c.add(0);
+  let rel = 0;
+  for (let i = 0; i < 90; i++) rel = c.add(30); // giữ nghiêng 3 giây
+  assert.ok(Math.abs(rel - 30) < 1e-9);
 });

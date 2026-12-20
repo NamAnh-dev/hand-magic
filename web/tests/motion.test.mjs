@@ -1,7 +1,7 @@
 // Test phần làm mượt. Chạy: node --test web/tests
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HandPredictor, decideAction, percentile, PerfMeter } from "../js/motion.js";
+import { HandPredictor, decideAction, percentile, PerfMeter, smoothPoints } from "../js/motion.js";
 
 test("chưa có mẫu thì không đoán, có 1 mẫu thì trả đúng mẫu đó", () => {
   const p = new HandPredictor();
@@ -67,4 +67,21 @@ test("PerfMeter chỉ giữ số mẫu gần nhất", () => {
   const s = m.stats("detect");
   assert.equal(s.count, 3);
   assert.equal(s.max, 3);
+});
+
+test("không đoán xa hơn khoảng cách giữa hai mẫu", () => {
+  const p = new HandPredictor({ maxAhead: 1 });
+  p.add(0, [{ x: 0, y: 0 }]);
+  p.add(0.05, [{ x: 10, y: 0 }]); // 200 điểm ảnh / giây, hai mẫu cách 0,05 s
+  const [q] = p.at(0.5);
+  assert.ok(Math.abs(q.x - 20) < 1e-9); // chỉ đoán thêm 0,05 s
+});
+
+test("làm mượt hiển thị: trượt dần về đích, không nhảy", () => {
+  let shown = smoothPoints(null, [{ x: 0, y: 0 }], 1 / 60);
+  assert.deepEqual(shown, [{ x: 0, y: 0 }]);
+  shown = smoothPoints(shown, [{ x: 100, y: 0 }], 1 / 60);
+  assert.ok(shown[0].x > 10 && shown[0].x < 50);
+  for (let i = 0; i < 60; i++) shown = smoothPoints(shown, [{ x: 100, y: 0 }], 1 / 60);
+  assert.ok(Math.abs(shown[0].x - 100) < 0.01);
 });

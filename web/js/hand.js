@@ -15,16 +15,24 @@ const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
 export class WebcamHand {
-  constructor(video) {
+  // useWorker: chạy MediaPipe ở luồng riêng (mặc định). false = chạy trên luồng chính như cách cũ.
+  // delegates: thứ tự cách chạy MediaPipe trong Worker, ví dụ ["CPU", "GPU"]
+  constructor(video, { useWorker = true, delegates = ["CPU", "GPU"], sendWidth = 480 } = {}) {
     this.video = video;
     this.mode = "tay";
-    this.landmarker = null;
+    this.useWorker = useWorker;
+    this.delegates = delegates;
+    this.sendWidth = sendWidth;
+    this.engine = null; // "worker-GPU", "worker-CPU" hoặc "main-GPU": để hiện trên bảng đo
+    this.landmarker = null; // chỉ dùng khi chạy trên luồng chính
+    this.worker = null;
+    this.busy = false; // đang có một khung chờ Worker xử lý
+    this.pending = null; // kết quả Worker vừa trả về, chưa được update() lấy
     this.lastVideoTime = -1;
     this.result = { present: false };
     // 21 điểm × 2 toạ độ = 42 bộ lọc cho mỗi loại. Tham số tính theo toạ độ 0..1 của khung webcam.
     this.visualFilters = Array.from({ length: 42 }, () => new OneEuroFilter({ minCutoff: 1.2, beta: 0.8 }));
     this.gestureFilters = Array.from({ length: 42 }, () => new OneEuroFilter({ minCutoff: 3.0, beta: 2.0 }));
-    this.detectMs = []; // thời gian mỗi lần nhận tay (để đo hiệu năng)
   }
 
   async start() {
@@ -36,6 +44,46 @@ export class WebcamHand {
     await this.video.play();
     this.video.classList.add("on");
 
+    if (this.useWorker) {
+      try {
+        await this.startWorker();
+        return;
+      } catch (err) {
+        console.warn("Không chạy được Worker, dùng luồng chính:", err);
+      }
+    }
+    await this.startMainThread();
+  }
+
+  startWorker() {
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(new URL("./hand_worker.js", import.meta.url));
+      const timer = setTimeout(() => reject(new Error("Worker khởi động quá lâu")), 30000);
+      worker.onmessage = (event) => {
+        const msg = event.data;
+        if (msg.type === "ready") {
+          clearTimeout(timer);
+          this.worker = worker;
+          this.engine = `worker-${msg.delegate}`;
+          resolve();
+        } else if (msg.type === "error") {
+          clearTimeout(timer);
+          worker.terminate();
+          reject(new Error(msg.message));
+        } else if (msg.type === "result") {
+          this.busy = false;
+          this.pending = msg; // update() sẽ lấy ở khung vẽ kế tiếp
+        }
+      };
+      worker.onerror = (err) => {
+        clearTimeout(timer);
+        reject(err);
+      };
+      worker.postMessage({ type: "init", visionUrl: VISION_URL, modelUrl: MODEL_URL, delegates: this.delegates });
+    });
+  }
+
+  async startMainThread() {
     const { FilesetResolver, HandLandmarker } = await import(`${VISION_URL}/vision_bundle.mjs`);
     const fileset = await FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
     this.landmarker = await HandLandmarker.createFromOptions(fileset, {
@@ -43,6 +91,7 @@ export class WebcamHand {
       runningMode: "VIDEO",
       numHands: 1,
     });
+    this.engine = "main-GPU";
   }
 
   // Đổi toạ độ 0..1 của khung webcam sang điểm ảnh màn hình (video phủ kín màn hình, lật gương).
@@ -58,25 +107,55 @@ export class WebcamHand {
     };
   }
 
-  update(width, height) {
-    if (!this.landmarker || this.video.readyState < 2) return { ...this.result, fresh: false };
-    if (this.video.currentTime === this.lastVideoTime) return { ...this.result, fresh: false };
+  // Gửi khung webcam mới cho Worker (mỗi lúc chỉ một khung; khung đến khi Worker đang bận thì bỏ qua).
+  sendFrame() {
+    if (this.busy || this.video.readyState < 2) return;
+    if (this.video.currentTime === this.lastVideoTime) return;
     this.lastVideoTime = this.video.currentTime;
+    this.busy = true;
+    const time = performance.now();
+    // Thu nhỏ ảnh trước khi gửi: MediaPipe cũng tự thu nhỏ (mô hình chỉ nhìn ảnh ~200×200),
+    // gửi ảnh nhỏ thì Worker xử lý nhanh hơn. Cỡ ảnh chỉnh được bằng ?anh=320 (mặc định 480 điểm ngang).
+    createImageBitmap(this.video, { resizeWidth: this.sendWidth, resizeHeight: Math.round((this.sendWidth * 9) / 16) })
+      .then((bitmap) => this.worker.postMessage({ type: "frame", bitmap, time }, [bitmap]))
+      .catch(() => (this.busy = false));
+  }
 
-    const now = performance.now();
-    const out = this.landmarker.detectForVideo(this.video, now);
-    this.lastDetectMs = performance.now() - now;
-    const time = now / 1000;
+  // Lấy kết quả nhận tay mới nhất (từ Worker hoặc chạy ngay trên luồng chính).
+  // Trả về {landmarks, time (ms), ms} hoặc null nếu chưa có kết quả mới.
+  takeDetection() {
+    if (this.worker) {
+      this.sendFrame();
+      const msg = this.pending;
+      this.pending = null;
+      return msg;
+    }
+    if (!this.landmarker || this.video.readyState < 2) return null;
+    if (this.video.currentTime === this.lastVideoTime) return null;
+    this.lastVideoTime = this.video.currentTime;
+    const time = performance.now();
+    const out = this.landmarker.detectForVideo(this.video, time);
+    const landmarks = out.landmarks && out.landmarks.length > 0 ? out.landmarks[0] : null;
+    return { landmarks, time, ms: performance.now() - time };
+  }
 
-    if (!out.landmarks || out.landmarks.length === 0) {
+  update(width, height) {
+    const det = this.takeDetection();
+    if (!det) return { ...this.result, fresh: false };
+    this.lastDetectMs = det.ms;
+    const time = det.time / 1000; // lúc chụp khung (giây)
+
+    if (!det.landmarks) {
       this.visualFilters.forEach((f) => f.reset());
       this.gestureFilters.forEach((f) => f.reset());
       this.result = { present: false };
       return { ...this.result, fresh: true };
     }
-    const raw = out.landmarks[0];
+    const raw = det.landmarks;
     const smoothWith = (filters) =>
-      raw.map((p, i) => this.toScreen({ x: filters[i * 2].filter(p.x, time), y: filters[i * 2 + 1].filter(p.y, time) }, width, height));
+      raw.map((p, i) =>
+        this.toScreen({ x: filters[i * 2].filter(p.x, time), y: filters[i * 2 + 1].filter(p.y, time) }, width, height),
+      );
     this.result = describe(smoothWith(this.visualFilters), smoothWith(this.gestureFilters), time);
     return { ...this.result, fresh: true };
   }
