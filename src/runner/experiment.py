@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from src.runner.demo_player import ScriptedPlayer, jump_window
+from src.runner.demo_player import ScriptedPlayer, expert_action, jump_window
 from src.runner.episodes import Episode, play_episode
 from src.runner.level import make_level
 from src.runner.policy import (
@@ -86,6 +86,13 @@ def ai_player(model, sample: bool = False, seed: int = 0):
     """Cách chơi các màn đo của AI: chơi mọi màn cùng lúc cho nhanh (xem play_many)."""
     def play_levels(seeds, kind):
         return play_many(model, seeds, kind, sample=sample, seed=seed)
+    return play_levels
+
+
+def ai_threshold_player(model, jump_threshold: float):
+    """Như ai_player, nhưng chọn hành động bằng ngưỡng nhảy thay vì argmax."""
+    def play_levels(seeds, kind):
+        return play_many(model, seeds, kind, jump_threshold=jump_threshold)
     return play_levels
 
 
@@ -278,6 +285,103 @@ def experiment_jump_timing(n_test: int, updates: int, train_seeds: list[int]) ->
     return pd.DataFrame(rows)
 
 
+class RelabelRecorder:
+    """Người chơi code (có lệch) cầm lái; ở mỗi bước ghi thêm hành động người chơi chuẩn SẼ chọn."""
+
+    def __init__(self, player):
+        self.player = player
+        self.expert_labels: list[int] = []
+
+    def act(self, world) -> int:
+        self.expert_labels.append(expert_action(world))
+        return self.player.act(world)
+
+
+def make_relabeled_demos(style: str, count: int, first_seed: int = DEMO_SEED) -> list[Episode]:
+    """Đúng các lượt của make_demos (cùng màn, cùng tình huống), nhưng nhãn là của người chơi chuẩn."""
+    kept, seed = [], first_seed
+    while len(kept) < count:
+        recorder = RelabelRecorder(ScriptedPlayer(DEMO_STYLES[style], seed=seed))
+        episode = play_episode(recorder, seed, "thuong", source="code")
+        if episode.success:
+            episode.actions = recorder.expert_labels
+            kept.append(episode)
+        seed += 1
+    return kept
+
+
+def experiment_label_consistency(n_demos: list[int], train_seeds: list[int], n_test: int,
+                                 updates: int) -> pd.DataFrame:
+    """Kiểm chứng: AI kém vì nhãn thiếu nhất quán, hay vì thiếu tình huống?
+
+    Giữ nguyên các tình huống người làm mẫu 'giong_nguoi' đã đi qua, chỉ thay nhãn bằng nhãn nhất quán.
+    Nếu AI tốt lên hẳn thì thủ phạm là nhãn (hành vi đa phương thức), không phải độ phủ tình huống.
+    """
+    rows = []
+    for n in n_demos:
+        original, _ = make_demos("giong_nguoi", n)
+        relabeled = make_relabeled_demos("giong_nguoi", n)
+        for labels, demos in (("goc", original), ("nhat_quan", relabeled)):
+            x, y = episodes_to_arrays(demos)
+            for seed in train_seeds:
+                model = train_policy(x, y, updates=updates, seed=seed)
+                row = {"nhan": labels, "so_luot_mau": n, "seed": seed, "so_nhan_nhay": int((y == JUMP).sum())}
+                row.update(evaluate_both(ai_player(model), n_test))
+                rows.append(row)
+                print(f"  nhãn {labels:9s} n={n:3d} seed={seed} thuong={row['thuong_qua_man']:.0%} "
+                      f"la={row['la_qua_man']:.0%}", flush=True)
+    return pd.DataFrame(rows)
+
+
+THRESHOLDS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5]
+
+
+def experiment_jump_threshold(n_test: int, updates: int, train_seeds: list[int]
+                              ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Kiểm chứng: AI 'giong_nguoi' nhảy muộn có phải do cách chọn hành động (argmax)?
+
+    Thay argmax bằng "nhảy khi xác suất nhảy >= ngưỡng". Ngưỡng được chọn trên các màn KIỂM ĐỊNH (seed 3000+),
+    rồi mới đo trên màn đo (seed 5000+), để không chỉnh theo chính màn dùng để báo kết quả.
+    Ghi thêm xác suất "đứng" trung bình: nó gần 0 thì argmax gần như là "nhảy khi xác suất nhảy > 50%".
+
+    Trả về (bảng chính, đường cong). Đường cong = % qua màn ĐO ở từng ngưỡng: chỉ để phân tích xem AI có
+    "biết" lúc cần nhảy hay không, KHÔNG dùng để chọn ngưỡng (chọn theo màn đo là gian lận).
+    """
+    demos, _ = make_demos("giong_nguoi", 50)
+    x, y = episodes_to_arrays(demos)
+    valid_seeds = list(range(VALID_SEED, VALID_SEED + n_test))
+    rows, curve = [], []
+    for seed in train_seeds:
+        model = train_policy(x, y, updates=updates, seed=seed)
+        for threshold in (0.1, 0.2, 0.3, 0.4, 0.5):
+            point = {"seed": seed, "nguong": threshold}
+            point.update(evaluate_both(ai_threshold_player(model, threshold), n_test))
+            curve.append({k: point[k] for k in ("seed", "nguong", "thuong_qua_man", "la_qua_man")})
+        valid_scores = {}
+        for threshold in THRESHOLDS:
+            episodes = play_many(model, valid_seeds, "thuong", jump_threshold=threshold)
+            valid_scores[threshold] = summarize(episodes)["qua_man"]
+        best = max(THRESHOLDS, key=lambda th: (valid_scores[th], th))    # hoà thì lấy ngưỡng cao (gần argmax)
+        argmax_row = evaluate_both(ai_player(model), n_test)
+        threshold_row = evaluate_both(ai_threshold_player(model, best), n_test)
+        test_steps = play_many(model, list(range(TEST_SEED, TEST_SEED + n_test)), "thuong")
+        obs = torch.tensor([o for ep in test_steps for o in ep.observations], dtype=torch.float32)
+        with torch.no_grad():
+            p_stand = torch.softmax(model(obs), dim=1)[:, 0]
+        rows.append({
+            "seed": seed, "nguong_chon": best, "kiem_dinh_qua_man": valid_scores[best],
+            "kiem_dinh_argmax": summarize(play_many(model, valid_seeds, "thuong"))["qua_man"],
+            "argmax_thuong": argmax_row["thuong_qua_man"], "argmax_la": argmax_row["la_qua_man"],
+            "nguong_thuong": threshold_row["thuong_qua_man"], "nguong_la": threshold_row["la_qua_man"],
+            "p_dung_trung_binh": float(p_stand.mean()),
+            "ti_le_buoc_p_dung_tren_5pt": float((p_stand > 0.05).float().mean()),
+        })
+        print(f"  seed={seed} ngưỡng={best} thuong {argmax_row['thuong_qua_man']:.0%} -> "
+              f"{threshold_row['thuong_qua_man']:.0%}, la {argmax_row['la_qua_man']:.0%} -> "
+              f"{threshold_row['la_qua_man']:.0%}", flush=True)
+    return pd.DataFrame(rows), pd.DataFrame(curve)
+
+
 def compounding_check(models_table: pd.DataFrame, n_test: int) -> pd.DataFrame:
     """Lỗi tích luỹ: nếu qua mỗi vật cản với xác suất p, màn có k vật cản chỉ qua được với xác suất p^k.
 
@@ -346,6 +450,21 @@ def write_report(results: dict[str, pd.DataFrame], settings: dict, folder: Path)
             ["so_lan_nhay", "ti_le_som", "ti_le_dung", "ti_le_muon"]]
         .mean().reset_index().to_markdown(index=False, floatfmt=".3f"),
         "",
+        "## Kiểm chứng 1: giữ nguyên tình huống của 'giong_nguoi', chỉ đổi sang nhãn nhất quán",
+        "",
+        results["doi_nhan"].groupby(["nhan", "so_luot_mau"], sort=False)[
+            ["so_nhan_nhay", "thuong_qua_man", "la_qua_man"]].mean()
+        .reset_index().to_markdown(index=False, floatfmt=".2f"),
+        "",
+        "## Kiểm chứng 2: ngưỡng nhảy chọn trên màn kiểm định thay argmax (AI học từ 50 lượt 'giong_nguoi')",
+        "",
+        results["nguong_nhay"].to_markdown(index=False, floatfmt=".3f"),
+        "",
+        "Đường cong trên màn ĐO (chỉ để phân tích, không dùng để chọn ngưỡng): % qua màn ở từng ngưỡng.",
+        "",
+        results["duong_nguong"].pivot(index="nguong", columns="seed", values=["thuong_qua_man", "la_qua_man"])
+        .round(2).to_markdown(),
+        "",
         "## Màn lạ: đổi từng yếu tố một (% qua màn, trung bình các seed)",
         "",
         results["vat_can_moi"].groupby("nguoi_choi", sort=False)[
@@ -384,19 +503,25 @@ def main():
 
     start = time.time()
     styles = list(DEMO_STYLES)
-    print("1/6 Mốc so sánh")
+    print("1/8 Mốc so sánh")
     baselines = experiment_baselines(settings["n_test"], styles)
-    print("2/6 Số lượt làm mẫu")
+    print("2/8 Số lượt làm mẫu")
     demo_count = experiment_demo_count(settings["n_demos"], settings["train_seeds"], settings["n_test"],
                                        settings["updates"], styles)
-    print("3/6 DAgger")
+    print("3/8 DAgger")
     dagger = experiment_dagger(10, settings["dagger_rounds"], settings["dagger_per_round"],
                                settings["train_seeds"], settings["n_test"], settings["updates"])
-    print("4/6 Màn lạ: đổi từng yếu tố")
+    print("4/8 Màn lạ: đổi từng yếu tố")
     new_obstacles = experiment_new_obstacles(settings["n_test"], settings["updates"], settings["train_seeds"])
-    print("5/6 Thời điểm nhảy")
+    print("5/8 Thời điểm nhảy")
     jump_timing = experiment_jump_timing(settings["n_test"], settings["updates"], settings["train_seeds"])
-    print("6/6 Lưu model để xem AI chơi")
+    print("6/8 Kiểm chứng: đổi nhãn nhất quán")
+    relabel = experiment_label_consistency([10, 50] if not args.quick else [1], settings["train_seeds"],
+                                           settings["n_test"], settings["updates"])
+    print("7/8 Kiểm chứng: ngưỡng nhảy")
+    threshold, threshold_curve = experiment_jump_threshold(settings["n_test"], settings["updates"],
+                                                           settings["train_seeds"])
+    print("8/8 Lưu model để xem AI chơi")
     if not args.quick:
         save_demo_models(settings["updates"])
 
@@ -407,6 +532,9 @@ def main():
         "dagger": dagger,
         "vat_can_moi": new_obstacles,
         "thoi_diem_nhay": jump_timing,
+        "doi_nhan": relabel,
+        "nguong_nhay": threshold,
+        "duong_nguong": threshold_curve,
     }
     path = write_report(results, settings, folder)
     print(f"Xong sau {(time.time() - start) / 60:.1f} phút. Báo cáo: {path}")

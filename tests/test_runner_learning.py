@@ -15,9 +15,12 @@ from src.runner.experiment import (
     compounding_check,
     experiment_dagger,
     experiment_demo_count,
+    experiment_jump_threshold,
     experiment_jump_timing,
+    experiment_label_consistency,
     experiment_new_obstacles,
     make_demos,
+    make_relabeled_demos,
     summarize,
     write_report,
 )
@@ -25,6 +28,7 @@ from src.runner.level import Level, Obstacle
 from src.runner.policy import (
     PolicyPlayer,
     accuracy,
+    choose_with_threshold,
     dagger_round,
     episodes_to_arrays,
     load_policy,
@@ -171,6 +175,19 @@ def test_jump_timer_flags_a_late_jump():
     assert world.outcome == HIT_SPIKE
 
 
+def test_relabeled_demos_keep_the_same_situations_but_consistent_labels():
+    original, _ = make_demos("giong_nguoi", 3)
+    relabeled = make_relabeled_demos("giong_nguoi", 3)
+    assert [ep.observations for ep in original] == [ep.observations for ep in relabeled]
+    assert [ep.actions for ep in original] != [ep.actions for ep in relabeled]
+
+
+def test_threshold_rule_jumps_earlier_than_argmax():
+    probabilities = torch.tensor([[0.0, 0.7, 0.3], [0.0, 0.4, 0.6], [0.6, 0.3, 0.1]])
+    assert choose_with_threshold(probabilities, 0.5).tolist() == [RUN, JUMP, 0]
+    assert choose_with_threshold(probabilities, 0.25).tolist() == [JUMP, JUMP, 0]
+
+
 def test_summarize_counts_outcomes():
     episodes = [play_episode(ScriptedPlayer(), 1), play_episode(AlwaysRun(), 2)]
     summary = summarize(episodes)
@@ -190,7 +207,10 @@ def test_tiny_experiment_writes_a_report(tmp_path):
     results = {"moc_so_sanh": baselines, "so_luot_mau": demo_count,
                "loi_tich_luy": compounding_check(demo_count, 2), "dagger": dagger,
                "vat_can_moi": new_obstacles,
-               "thoi_diem_nhay": experiment_jump_timing(n_test=1, updates=20, train_seeds=[0])}
+               "thoi_diem_nhay": experiment_jump_timing(n_test=1, updates=20, train_seeds=[0]),
+               "doi_nhan": experiment_label_consistency([1], [0], n_test=1, updates=20)}
+    results["nguong_nhay"], results["duong_nguong"] = experiment_jump_threshold(n_test=1, updates=20,
+                                                                                train_seeds=[0])
     path = write_report(results, {"thu": True}, tmp_path)
     assert path.exists()
     assert (tmp_path / "so_luot_mau.csv").exists()

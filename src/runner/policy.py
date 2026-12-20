@@ -19,7 +19,7 @@ from torch import nn
 from src.runner.demo_player import expert_action
 from src.runner.episodes import Episode, finish_episode, play_episode
 from src.runner.level import make_level
-from src.runner.world import OBS_NAMES, RunnerWorld
+from src.runner.world import JUMP, OBS_NAMES, RUN, STAND, RunnerWorld
 
 N_ACTIONS = 3
 
@@ -105,12 +105,24 @@ class PolicyPlayer:
         return int(scores.argmax(dim=1).item())
 
 
+def choose_with_threshold(probabilities: torch.Tensor, jump_threshold: float) -> torch.Tensor:
+    """Nhảy khi xác suất nhảy >= ngưỡng; nếu không thì chọn giữa đứng và chạy cái nào cao hơn.
+
+    Argmax thì nhảy khi xác suất nhảy cao nhất trong 3 hành động (gần như là vượt 50% khi xác suất đứng
+    gần 0). Hạ ngưỡng xuống thì AI nhảy sớm hơn.
+    """
+    jump = probabilities[:, JUMP] >= jump_threshold
+    stand_or_run = probabilities[:, [STAND, RUN]].argmax(dim=1)     # vị trí 0, 1 trùng mã STAND = 0, RUN = 1
+    return torch.where(jump, torch.full_like(stand_or_run, JUMP), stand_or_run)
+
+
 def play_many(model: PolicyNet, level_seeds: list[int], level_kind: str = "thuong",
-              sample: bool = False, seed: int = 0) -> list[Episode]:
+              sample: bool = False, seed: int = 0, jump_threshold: float | None = None) -> list[Episode]:
     """Cho AI chơi nhiều màn CÙNG LÚC (kết quả giống chơi từng màn bằng PolicyPlayer, chỉ nhanh hơn).
 
     Gọi mạng nơ-ron một lần cho mọi màn đang chơi ở mỗi bước, thay vì một lần cho mỗi màn:
     gọi PyTorch rất nhiều lần với 1 dòng dữ liệu chậm hơn nhiều so với vài lần với 100 dòng.
+    jump_threshold: nếu có, chọn hành động bằng ngưỡng nhảy thay vì argmax (xem choose_with_threshold).
     """
     worlds = [RunnerWorld(make_level(s, level_kind), start_jitter=20.0, seed=s) for s in level_seeds]
     episodes = [Episode(level_seed=s, level_kind=level_kind, source="ai") for s in level_seeds]
@@ -123,6 +135,8 @@ def play_many(model: PolicyNet, level_seeds: list[int], level_kind: str = "thuon
             scores = model(torch.tensor(observations, dtype=torch.float32))
         if sample:
             actions = torch.multinomial(torch.softmax(scores, dim=1), 1, generator=generator)[:, 0]
+        elif jump_threshold is not None:
+            actions = choose_with_threshold(torch.softmax(scores, dim=1), jump_threshold)
         else:
             actions = scores.argmax(dim=1)
 
