@@ -300,11 +300,14 @@ export class Robot {
     this.addWorldRotation(b.RightForeArm, forward, -thumb * 0.5);
     this.addWorldRotation(b.LeftArm, forward, pinky * 1.65);
     this.addWorldRotation(b.LeftForeArm, forward, pinky * 0.5);
-    // Chân: đùi nâng ra trước (tối đa ~70°), cẳng chân gập về sau như bị kéo ở gối
-    this.addWorldRotation(b.RightUpLeg, side, -index * 1.2);
-    this.addWorldRotation(b.RightLeg, side, index * 1.6);
-    this.addWorldRotation(b.LeftUpLeg, side, -ring * 1.2);
-    this.addWorldRotation(b.LeftLeg, side, ring * 1.6);
+    // Chân: đùi nâng ra trước (tối đa ~45°), cẳng chân gập về sau như bị kéo ở gối.
+    // Cả hai gối cùng bị kéo (ví dụ nắm tay) thì giảm bớt để robot vẫn đứng trên đất như video,
+    // không bị lơ lửng.
+    const legScale = 1 - 0.6 * Math.min(index, ring);
+    this.addWorldRotation(b.RightUpLeg, side, -index * 0.8 * legScale);
+    this.addWorldRotation(b.RightLeg, side, index * 1.1 * legScale);
+    this.addWorldRotation(b.LeftUpLeg, side, -ring * 0.8 * legScale);
+    this.addWorldRotation(b.LeftLeg, side, ring * 1.1 * legScale);
     // Ngực ngửa ra sau, đầu ngẩng lên
     this.addWorldRotation(b.Spine1, side, -middle * 0.35);
     this.addWorldRotation(b.Head, side, -middle * 0.3);

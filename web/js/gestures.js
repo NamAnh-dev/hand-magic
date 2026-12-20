@@ -222,7 +222,8 @@ export class OneEuroFilter {
 //   lift: true khi đang nắm tay (robot bị dây nhấc lên)
 // Quy tắc dễ nhớ: hất tay lên để bật nhảy, số ngón quyết định kiểu nhảy
 // (xoè = nhảy, chữ V = lộn, một ngón = xoay).
-export function commandFromHand({ shape, flick, tilt = null, palmX = 0.5, robotX = 0.5, lastShape }) {
+// likeHeld: dáng "like" đã giữ đủ lâu (main.js đếm), tránh nhận nhầm khi tay chỉ lướt qua dáng giơ ngón cái.
+export function commandFromHand({ shape, flick, tilt = null, palmX = 0.5, robotX = 0.5, lastShape, likeHeld = false }) {
   let move = 0;
   if (tilt !== null) {
     // Webcam: nghiêng tay để đi, nghiêng nhiều thì chạy. Tay để đâu cũng được (bên cạnh robot như video).
@@ -247,7 +248,7 @@ export function commandFromHand({ shape, flick, tilt = null, palmX = 0.5, robotX
     else action = "nhay";
   } else if (shape === "chum" && lastShape !== "chum") {
     action = "dam";
-  } else if (shape === "like" && lastShape !== "like") {
+  } else if (shape === "like" && likeHeld) {
     action = "like";
   }
 

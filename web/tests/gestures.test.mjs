@@ -213,3 +213,8 @@ test("mốc tay thẳng: đang nghiêng để đi thì mốc không bị kéo th
   for (let i = 0; i < 90; i++) rel = c.add(30); // giữ nghiêng 3 giây
   assert.ok(Math.abs(rel - 30) < 1e-9);
 });
+
+test("like chỉ tính khi đã giữ dáng đủ lâu", () => {
+  assert.equal(commandFromHand({ shape: "like", flick: false, tilt: 0, likeHeld: false }).action, null);
+  assert.equal(commandFromHand({ shape: "like", flick: false, tilt: 0, likeHeld: true }).action, "like");
+});

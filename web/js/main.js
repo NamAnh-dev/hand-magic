@@ -225,7 +225,9 @@ let lastShape = null;
 let lastTips = null;
 let lastPalm = null;
 let shownTips = null; // vị trí đầu ngón đang hiển thị (đã làm mượt)
-let currentTilt = 0; // độ nghiêng tay so với mốc "tay thẳng" (độ) // vị trí lòng bàn tay ở mẫu trước (để tính vận tốc lắc)
+let currentTilt = 0;
+let likeSince = null; // lúc bắt đầu giữ dáng "like" (giây)
+let likeFired = false; // độ nghiêng tay so với mốc "tay thẳng" (độ) // vị trí lòng bàn tay ở mẫu trước (để tính vận tốc lắc)
 let stringAlpha = 0;
 
 // Một bước mô phỏng + vẽ. dt: số giây trôi qua kể từ bước trước.
@@ -273,6 +275,13 @@ function step(dt) {
     // Cử chỉ dùng bộ lọc nhạy; chỉ xét khi có mẫu mới để thời gian đo vận tốc là lúc chụp khung thật.
     const g = h.gesture;
     const flicked = h.fresh ? flick.update(h.sampleTime, g.palm.y, g.size) : false;
+    // Đếm thời gian giữ dáng "like" (mỗi lần giữ chỉ like một lần)
+    if (g.shape === "like") {
+      if (likeSince === null) likeSince = h.sampleTime;
+    } else {
+      likeSince = null;
+      likeFired = false;
+    }
     if (h.fresh && hand.mode === "tay") currentTilt = tiltCalibrator.add(handTilt(g.points));
     const cmd = commandFromHand({
       shape: g.shape,
@@ -281,9 +290,13 @@ function step(dt) {
       palmX: g.palm.x / width,
       robotX: robotScreen.x / width,
       lastShape,
+      likeHeld: likeSince !== null && h.sampleTime - likeSince > 0.45 && !likeFired,
     });
+    if (cmd.action === "like") likeFired = true;
     move = cmd.move;
-    lift = cmd.lift;
+    // Nắm tay: với webcam thì chỉ kéo cả 5 dây (dang tay, co gối, đứng trên đất) như "HEAVY LIFTING" trong video;
+    // nhấc bổng robot chỉ dùng cho chuột (giữ chuột trái) và phím G.
+    lift = hand.mode === "chuot" ? cmd.lift : false;
     if (cmd.action) robot.play(cmd.action);
     lastShape = g.shape;
 
