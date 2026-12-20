@@ -80,10 +80,14 @@ export function handTilt(points) {
 // Phát hiện "hất tay lên": tâm bàn tay đi lên nhanh.
 // Giữ lịch sử vài khung hình gần nhất; tốc độ tính theo số cỡ bàn tay mỗi giây.
 export class FlickDetector {
-  constructor({ speed = 3.0, window = 0.15, cooldown = 0.7 } = {}) {
+  constructor({ speed = 3.0, window = 0.15, cooldown = 0.45, rearm = 0.5 } = {}) {
     this.speed = speed; // cần đi lên nhanh hơn ngần này cỡ bàn tay / giây
     this.window = window; // so với vị trí cách đây ngần này giây
     this.cooldown = cooldown; // sau một lần hất, chờ ngần này giây mới nhận lần tiếp
+    // Trễ kích hoạt (hysteresis): sau một lần hất, tay phải chậm lại dưới speed × rearm thì mới nhận lần sau.
+    // Nhờ vậy một cú hất dài không bị đếm thành hai lần.
+    this.rearm = rearm;
+    this.armed = true;
     this.history = [];
     this.lastFlick = -Infinity;
   }
@@ -94,15 +98,20 @@ export class FlickDetector {
     while (this.history.length > 0 && time - this.history[0].time > this.window) {
       this.history.shift();
     }
-    if (time - this.lastFlick < this.cooldown || this.history.length < 2) return false;
-
+    if (this.history.length < 2) return false;
     const oldest = this.history[0];
     const dt = time - oldest.time;
     if (dt < this.window * 0.5) return false;
     const upSpeed = (oldest.y - palmY) / size / dt; // y giảm = đi lên
+
+    if (!this.armed) {
+      if (upSpeed < this.speed * this.rearm) this.armed = true;
+      return false;
+    }
+    if (time - this.lastFlick < this.cooldown) return false;
     if (upSpeed > this.speed) {
       this.lastFlick = time;
-      this.history = [];
+      this.armed = false;
       return true;
     }
     return false;
@@ -110,6 +119,7 @@ export class FlickDetector {
 
   reset() {
     this.history = [];
+    this.armed = true;
   }
 }
 

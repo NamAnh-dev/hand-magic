@@ -88,13 +88,26 @@ test("hất tay lên nhanh thì nhận, đi lên chậm thì không", () => {
   assert.equal(firedSlow, false);
 });
 
-test("sau một lần hất phải chờ hết thời gian nghỉ", () => {
-  const d = new FlickDetector({ cooldown: 0.7 });
+test("một cú hất dài liên tục chỉ tính là một lần", () => {
+  const d = new FlickDetector();
   let count = 0;
-  for (let i = 0; i <= 15; i++) {
-    if (d.update(i / 30, 0.9 - i * 0.03, 0.1)) count++;
+  for (let i = 0; i <= 30; i++) {
+    if (d.update(i / 30, 0.9 - i * 0.03, 0.1)) count++; // đi lên nhanh suốt 1 giây
   }
   assert.equal(count, 1);
+});
+
+test("hất, dừng tay, rồi hất lần nữa thì tính hai lần", () => {
+  const d = new FlickDetector();
+  let count = 0;
+  let y = 0.9;
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 30;
+    const moving = t < 0.3 || (t > 1.0 && t < 1.3); // hất 2 lần, giữa hai lần đứng yên
+    if (moving) y -= 0.03;
+    if (d.update(t, y, 0.1)) count++;
+  }
+  assert.equal(count, 2);
 });
 
 test("bộ lọc One Euro làm giảm rung khi tay đứng yên", () => {
