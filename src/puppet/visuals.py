@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 
 import pygame
 
-from src.puppet.robot import HEAD_H, HEAD_W, STRING_NAMES, TORSO_H, TORSO_W
+from src.puppet.robot import STRING_NAMES
+from src.puppet.robot_art import RobotSprites, place
 from src.puppet.world import (
     FLAG_X,
     MAX_LIVES,
@@ -47,8 +48,6 @@ MUTED = (120, 140, 175)
 ARMOR = (214, 38, 52)
 ARMOR_LIGHT = (255, 96, 102)
 ARMOR_DARK = (120, 16, 30)
-OUTLINE = (40, 6, 14)
-VISOR = (12, 16, 28)
 
 MODE_TITLES = {
     "tay": ("BẠN ĐANG GIẬT DÂY", "5 đầu ngón tay = 5 sợi dây"),
@@ -102,8 +101,7 @@ class PuppetRenderer:
         self._world_id = None
         self._last_hits = 0
         self._background = self._make_background()
-        self._torso_image = self._make_torso()
-        self._head_image = self._make_head()
+        self.sprites = RobotSprites()
 
     # ------------------------------------------------------------------
     # Vẽ sẵn (làm một lần)
@@ -145,42 +143,6 @@ class PuppetRenderer:
             pygame.draw.line(background, GRID, (0, y), (WIDTH, y), 1)
         pygame.draw.line(background, CYAN, (0, GROUND_Y), (WIDTH, GROUND_Y), 2)
         return background
-
-    def _make_torso(self) -> pygame.Surface:
-        """Thân: khối giáp đỏ bo tròn, tấm ngực sẫm, lõi năng lượng phát sáng giữa ngực."""
-        w, h = int(TORSO_W) + 8, int(TORSO_H) + 8
-        image = pygame.Surface((w, h), pygame.SRCALPHA)
-        body = pygame.Rect(2, 2, w - 4, h - 4)
-        pygame.draw.rect(image, OUTLINE, body, border_radius=18)
-        pygame.draw.rect(image, ARMOR, body.inflate(-4, -4), border_radius=16)
-        shine = (body.left + 7, body.top + 5, body.width - 22, 6)
-        belt = (body.left + 8, body.bottom - 18, body.width - 16, 10)
-        pygame.draw.rect(image, ARMOR_LIGHT, shine, border_radius=3)
-        pygame.draw.rect(image, ARMOR_DARK, belt, border_radius=5)
-        center = (w // 2, h // 2 - 3)
-        pygame.draw.circle(image, OUTLINE, center, 11)
-        pygame.draw.circle(image, (20, 70, 90), center, 9)
-        pygame.draw.circle(image, CYAN, center, 6)
-        pygame.draw.circle(image, WHITE, center, 2)
-        return image
-
-    def _make_head(self) -> pygame.Surface:
-        """Đầu: mũ giáp đỏ, dải kính đen, hai mắt phát sáng cyan, hai tai giáp nhỏ."""
-        w, h = int(HEAD_W) + 12, int(HEAD_H) + 8
-        image = pygame.Surface((w, h), pygame.SRCALPHA)
-        helmet = pygame.Rect(6, 3, w - 12, h - 6)
-        for side in (helmet.left - 4, helmet.right - 2):                  # tai giáp
-            pygame.draw.rect(image, OUTLINE, (side, helmet.top + 10, 7, 14), border_radius=3)
-            pygame.draw.rect(image, ARMOR_DARK, (side + 1, helmet.top + 11, 5, 12), border_radius=3)
-        pygame.draw.rect(image, OUTLINE, helmet, border_radius=14)
-        pygame.draw.rect(image, ARMOR, helmet.inflate(-4, -4), border_radius=12)
-        shine = (helmet.left + 8, helmet.top + 4, helmet.width - 20, 4)
-        pygame.draw.rect(image, ARMOR_LIGHT, shine, border_radius=2)
-        visor = pygame.Rect(helmet.left + 5, helmet.top + 12, helmet.width - 10, 12)
-        pygame.draw.rect(image, VISOR, visor, border_radius=6)
-        for ex in (visor.left + 9, visor.right - 15):
-            pygame.draw.rect(image, CYAN, (ex, visor.top + 3, 7, 5), border_radius=2)
-        return image
 
     def glow(self, color: tuple, radius: int) -> pygame.Surface:
         """Đốm sáng tròn mờ dần ra ngoài, dán bằng chế độ cộng màu để trông như phát sáng."""
@@ -230,8 +192,9 @@ class PuppetRenderer:
         self._draw_rock_warnings(world)
         self._draw_rocks(world)
         self._draw_controller(world, view)
+        self._draw_strings(world, view)          # dây vẽ sau lưng robot để không che mặt và thân
         self._draw_robot(world)
-        self._draw_strings(world, view)
+        self._draw_string_knots(world, view)     # chỗ buộc dây phát sáng, vẽ đè lên robot
         self._draw_sparks()
         if self.flash > 0:                                 # loé đỏ khi bị đá trúng
             shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -344,58 +307,53 @@ class PuppetRenderer:
                                    start[1] + (end[1] - start[1]) * t + sag * 4 * t * (1 - t)))
                 pygame.draw.lines(layer, (*color, 150), False, points, 2)
         self.surface.blit(layer, (0, 0))
+
+    def _draw_string_knots(self, world: PuppetWorld, view: ViewInfo) -> None:
+        color = self._string_color(view)
         for i in range(len(STRING_NAMES)):
-            self.add_glow(color, 10, self.to_screen(robot.anchor_world(i)))
+            knot = self.to_screen(world.robot.anchor_world(i))
+            self.add_glow(color, 10, knot)
+            pygame.draw.circle(self.surface, WHITE, knot, 2)
 
     # --- robot ----------------------------------------------------------
 
-    def _draw_limb(self, part, width: int) -> None:
-        """Một khúc tay / chân: ống giáp đỏ bo tròn, viền đậm, có vệt sáng."""
-        a = self.to_screen(part.body.local_to_world(part.shape.a))
-        b = self.to_screen(part.body.local_to_world(part.shape.b))
-        pygame.draw.line(self.surface, OUTLINE, a, b, width + 4)
-        for end in (a, b):
-            pygame.draw.circle(self.surface, OUTLINE, end, (width + 4) // 2)
-        pygame.draw.line(self.surface, ARMOR, a, b, width)
-        for end in (a, b):
-            pygame.draw.circle(self.surface, ARMOR, end, width // 2)
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        length = math.hypot(dx, dy) or 1.0
-        nx, ny = -dy / length * width * 0.22, dx / length * width * 0.22
-        pygame.draw.line(self.surface, ARMOR_LIGHT, (a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), 2)
-
-    def _blit_rotated(self, image: pygame.Surface, body) -> None:
-        rotated = pygame.transform.rotozoom(image, math.degrees(body.angle), 1.0)
-        self.surface.blit(rotated, rotated.get_rect(center=self.to_screen(body.position)))
+    def _place_limb(self, parts: dict, name: str, side: str) -> None:
+        part = parts[f"{name}_{side}"]
+        mirrored = side == "phai"                       # hình vẽ cho bên trái, bên phải thì lật ngang
+        place(self.surface, self.sprites.limbs[name], part.body, part.shape.a, self.to_screen, mirrored)
 
     def _draw_robot(self, world: PuppetWorld) -> None:
+        """Dán hình từng bộ phận theo khung vật lý.
+
+        Thứ tự vẽ: chân (nằm sau thân) -> thân -> đầu -> tay (nằm trước thân).
+        Đùi vẽ trước để cẳng chân (có đèn gối) đè lên; cẳng tay vẽ trước để giáp vai đè lên khuỷu.
+        """
         parts = world.robot.parts
-        for side in ("trai", "phai"):                              # chân trước (nằm sau thân)
-            self._draw_limb(parts[f"dui_{side}"], 18)
-            self._draw_limb(parts[f"cang_chan_{side}"], 18)
-            foot = parts[f"cang_chan_{side}"]
-            sole = self.to_screen(foot.body.local_to_world(foot.shape.b))
-            pygame.draw.ellipse(self.surface, OUTLINE, (sole[0] - 13, sole[1] - 2, 26, 12))
-            pygame.draw.ellipse(self.surface, ARMOR_DARK, (sole[0] - 11, sole[1], 22, 8))
-        self._blit_rotated(self._torso_image, parts["than"].body)
-        self._blit_rotated(self._head_image, parts["dau"].body)
-        for side in ("trai", "phai"):                              # tay vẽ sau cùng (nằm trước thân)
-            self._draw_limb(parts[f"canh_tay_{side}"], 15)
-            self._draw_limb(parts[f"cang_tay_{side}"], 14)
-            forearm = parts[f"cang_tay_{side}"]
-            fist = self.to_screen(forearm.body.local_to_world(forearm.shape.b))
-            pygame.draw.circle(self.surface, OUTLINE, fist, 10)
-            pygame.draw.circle(self.surface, ARMOR_DARK, fist, 8)
-        for side in ("trai", "phai"):                              # khớp phát sáng (vai, khuỷu, hông, gối)
-            for name in (f"canh_tay_{side}", f"dui_{side}"):
-                part = parts[name]
-                for local in (part.shape.a, part.shape.b):
-                    point = self.to_screen(part.body.local_to_world(local))
-                    self.add_glow(CYAN, 9, point)
-                    pygame.draw.circle(self.surface, (150, 240, 250), point, 3)
-        head = parts["dau"].body
-        eyes = self.to_screen(head.position)
-        self.add_glow(CYAN, 26, eyes)                              # kính mắt toả sáng
+        self._draw_ground_shadow(world)
+        for side in ("trai", "phai"):
+            self._place_limb(parts, "dui", side)
+            self._place_limb(parts, "cang_chan", side)
+        place(self.surface, self.sprites.torso, parts["than"].body, (0, 0), self.to_screen)
+        place(self.surface, self.sprites.head, parts["dau"].body, (0, 0), self.to_screen)
+        for side in ("trai", "phai"):
+            self._place_limb(parts, "cang_tay", side)
+            self._place_limb(parts, "canh_tay", side)
+        pulse = 0.85 + 0.15 * math.sin(self.frame * 0.12)
+        eyes = self.to_screen(parts["dau"].body.position)
+        core = self.to_screen(parts["than"].body.local_to_world((0, 8)))
+        self.add_glow(CYAN, int(22 * pulse), eyes)       # mắt toả sáng
+        self.add_glow(CYAN, int(14 * pulse), core)       # lõi năng lượng ở ngực
+
+    def _draw_ground_shadow(self, world: PuppetWorld) -> None:
+        """Bóng mờ dưới chân: robot càng bay cao thì bóng càng nhỏ và nhạt."""
+        torso = world.robot.parts["than"].body
+        height = max(0.0, torso.position.y - 110)
+        width = max(20, int(70 - height * 0.12))
+        alpha = max(30, int(120 - height * 0.3))
+        shadow = pygame.Surface((width, 12), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (0, 0, 0, alpha), shadow.get_rect())
+        x, y = self.to_screen((torso.position.x, 0))
+        self.surface.blit(shadow, (x - width // 2, y - 6))
 
     def _draw_sparks(self) -> None:
         for spark in self.sparks:

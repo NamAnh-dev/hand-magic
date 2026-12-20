@@ -267,3 +267,14 @@ def test_renderer_draws_every_state_without_error():
         renderer.draw(world, ViewInfo(mode="code", recording=True, runs=1))
     renderer.draw(world, ViewInfo(mode="code"))
     assert surface.get_at((WIDTH // 2, HEIGHT // 2)) is not None
+
+
+def test_robot_art_files_exist_and_joint_marks_make_sense():
+    from src.puppet.robot_art import ART_DIR, LIMBS
+
+    for name in ("than.png", "dau.png"):
+        assert (ART_DIR / name).exists()
+    for art in LIMBS.values():
+        assert (ART_DIR / art.file).exists()
+        assert 0 <= art.top < art.bottom <= 1
+        assert art.length > 0
