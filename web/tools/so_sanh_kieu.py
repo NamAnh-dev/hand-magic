@@ -12,10 +12,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
-KIEU = ["ngoc_trai", "mecha", "hologram"]
-TEN_KIEU = {"ngoc_trai": "1. Android ngoc trai", "mecha": "2. Mecha xanh tim", "hologram": "3. Hologram"}
+KIEU = ["trang_cam", "xanh_dem", "den_cam", "hologram"]
+TEN_KIEU = {"trang_cam": "1. Trang cam", "xanh_dem": "2. Xanh dem", "den_cam": "3. Den nham cam", "hologram": "4. Hologram"}
 # (động tác, giây trong clip, tên hiện trên ảnh)
-TU_THE = [("dung", 1.0, "dung"), ("chay", 0.25, "chay"), ("lon_sau", 1.05, "lon sau"), ("xoay", 0.75, "xoay da")]
+TU_THE = [("dung", 1.0, "dung"), ("chay", 0.25, "chay"), ("lon_sau", 1.05, "lon sau")]
 W, H = 480, 600
 
 
@@ -61,7 +61,7 @@ def main():
         draw.text((10, y + 6), TEN_KIEU[kieu], fill=(255, 154, 60), font=font)
         for c, (dong, _, ten) in enumerate(TU_THE):
             sheet.paste(shots[(kieu, dong)], (c * W, y + label_h))
-            draw.text((c * W + W - 120, y + 6), ten, fill=(200, 200, 200), font=font)
+            draw.text((c * W + (260 if c == 0 else 10), y + 6), ten, fill=(200, 200, 200), font=font)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out)

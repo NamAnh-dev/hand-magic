@@ -76,134 +76,189 @@ export async function loadCharacter(base = "models/") {
   return { model, clips, meshes, bones, scale };
 }
 
-// Viền sáng theo góc nhìn (fresnel): mép vật thể sáng lên như có đèn hắt từ sau.
-function addRim(material, color, strength, power = 2.5) {
+// Thời gian chung cho các hiệu ứng chạy (nhịp sáng, vạch quét). main.js cập nhật mỗi khung.
+export const shaderTime = { value: 0 };
+
+// Trang trí thêm cho vật liệu chuẩn của Three.js (sửa shader lúc biên dịch):
+// - rim: viền sáng theo góc nhìn (fresnel), mép vật thể sáng lên như có đèn hắt từ sau
+// - seams: đường ghép giáp phát sáng chạy ngang quanh thân, có nhịp sáng chạy dọc người
+// - scan: vạch quét chạy lên (cho kiểu hologram)
+// Toạ độ dùng để vẽ đường là toạ độ gốc của lưới (cm, chân = 0, đầu ≈ 181), nên đường dính theo người khi cử động.
+function decorate(material, { rim = null, seams = null, scan = null } = {}) {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.rimColor = { value: new THREE.Color(color) };
-    shader.uniforms.rimStrength = { value: strength };
+    shader.uniforms.uTime = shaderTime;
+    shader.uniforms.rimColor = { value: new THREE.Color(rim ? rim.color : 0x000000) };
+    shader.uniforms.rimStrength = { value: rim ? rim.strength : 0 };
+    shader.uniforms.seamColor = { value: new THREE.Color(seams ? seams.color : 0x000000) };
+    shader.uniforms.seamStrength = { value: seams ? seams.strength : 0 };
+    shader.uniforms.scanStrength = { value: scan ? scan.strength : 0 };
+    shader.uniforms.scanColor = { value: new THREE.Color(scan ? scan.color : 0x000000) };
+
+    shader.vertexShader = shader.vertexShader
+      .replace("void main() {", "varying vec3 vBindPos;\nvoid main() {")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBindPos = position;");
+
     shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", "uniform vec3 rimColor;\nuniform float rimStrength;\nvoid main() {")
+      .replace(
+        "void main() {",
+        `varying vec3 vBindPos;
+        uniform float uTime;
+        uniform vec3 rimColor; uniform float rimStrength;
+        uniform vec3 seamColor; uniform float seamStrength;
+        uniform vec3 scanColor; uniform float scanStrength;
+        void main() {`,
+      )
       .replace(
         "#include <lights_fragment_begin>",
         `#include <lights_fragment_begin>
-        float rim = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), ${power.toFixed(1)});
-        totalEmissiveRadiance += rimColor * rim * rimStrength;`,
+        float rim = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.2);
+        totalEmissiveRadiance += rimColor * rim * rimStrength;
+
+        // Đường ghép ngang, cách nhau 11 cm; thêm một đường dọc giữa thân phía trước.
+        float gap = 11.0;
+        float dRing = abs(fract(vBindPos.y / gap + 0.5) - 0.5) * gap;
+        // Không vẽ trên đầu (từ cổ trở lên) để kính mặt nổi bật
+        float ring = (1.0 - smoothstep(0.15, 0.55, dRing)) * (1.0 - step(152.0, vBindPos.y));
+        float front = step(0.0, vBindPos.z) * step(95.0, vBindPos.y) * step(vBindPos.y, 150.0);
+        float center = front * (1.0 - smoothstep(0.2, 0.6, abs(vBindPos.x)));
+        // Nhịp sáng chạy từ chân lên đầu
+        float pulse = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(vBindPos.y * 0.06 - uTime * 2.6), 3.0);
+        totalEmissiveRadiance += seamColor * max(ring, center) * seamStrength * pulse;
+
+        // Vạch quét hologram: sọc mảnh chạy lên + một dải sáng lớn quét qua người
+        float lines = 0.5 + 0.5 * sin(vBindPos.y * 2.2 - uTime * 8.0);
+        float sweep = exp(-pow(mod(vBindPos.y - uTime * 70.0, 260.0) - 130.0, 2.0) / 60.0);
+        totalEmissiveRadiance += scanColor * scanStrength * (0.35 * lines + 1.6 * sweep);`,
       );
   };
+  // Mỗi kiểu trang trí là một chương trình shader riêng
+  material.customProgramCacheKey = () => JSON.stringify([!!rim, !!seams, !!scan]);
   return material;
+}
+
+// Vật liệu phát sáng (kính mặt, lõi ngực): nhân màu lên > 1 để hiệu ứng toả sáng bắt được.
+function glowMaterial(color, power = 3) {
+  return new THREE.MeshBasicMaterial({
+    color: new THREE.Color(color).multiplyScalar(power),
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
 }
 
 // Kính mặt phát sáng: một dải cong gắn vào xương đầu.
 function makeVisor(color) {
-  const geo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true, -0.85, 1.7);
-  // Nhân màu lên > 1 để hiệu ứng toả sáng (bloom) chỉ bắt những chỗ phát sáng thật.
-  const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color).multiplyScalar(3),
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const visor = new THREE.Mesh(geo, mat);
+  const visor = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 32, 1, true, -0.85, 1.7), glowMaterial(color));
   visor.name = "visor";
+  // Đầu ma-nơ-canh dài về phía trước: mặt ở z ≈ 14,7, hai bên x ≈ 8,7 (đơn vị cm của xương đầu)
+  visor.scale.set(9.6, 2.3, 10.6);
+  visor.position.set(0, 9, 5);
   return visor;
 }
 
+// Lõi ngực: đĩa sáng + vòng ngoài, đặt trước ngực (đo bằng tia chiếu: mặt ngực ở z ≈ 13 của xương Spine2).
+function makeCore(color) {
+  const core = new THREE.Group();
+  core.name = "core";
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(2.2, 32), glowMaterial(color, 4));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.0, 3.6, 40), glowMaterial(color, 2));
+  core.add(disc, ring);
+  core.position.set(0, 4.5, 12.6);
+  core.rotation.x = -0.35; // ngực hơi ngửa lên
+  return core;
+}
+
+const metal = (color, extra = {}) =>
+  new THREE.MeshPhysicalMaterial({ color, metalness: 0.8, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12, ...extra });
+
 export const STYLES = {
-  ngoc_trai: {
-    name: "Android ngọc trai",
+  trang_cam: {
+    name: "Trắng cam",
     shell: () =>
-      addRim(
+      decorate(
         new THREE.MeshPhysicalMaterial({
-          color: 0xf1ede6,
+          color: 0xf3f1ec,
           metalness: 0.05,
-          roughness: 0.28,
-          clearcoat: 1,
-          clearcoatRoughness: 0.08,
-          sheen: 0.4,
-          sheenColor: new THREE.Color(0xffd9b0),
-        }),
-        0xffb070,
-        0.35,
-      ),
-    joints: () =>
-      addRim(
-        new THREE.MeshPhysicalMaterial({ color: 0x0c0c12, metalness: 0.85, roughness: 0.22, clearcoat: 1 }),
-        0xff8a30,
-        1.4,
-        1.8,
-      ),
-    visor: 0x7fe3ff,
-  },
-  mecha: {
-    name: "Mecha xanh tím",
-    shell: () =>
-      addRim(
-        new THREE.MeshPhysicalMaterial({
-          color: 0x5a5fe0,
-          metalness: 0.75,
           roughness: 0.3,
-          clearcoat: 0.7,
-          clearcoatRoughness: 0.15,
+          clearcoat: 1,
+          clearcoatRoughness: 0.06,
         }),
-        0x8fb0ff,
-        0.5,
+        { rim: { color: 0xffb070, strength: 0.25 }, seams: { color: 0xff8a2a, strength: 2.2 } },
       ),
-    joints: () =>
-      addRim(
+    joints: () => decorate(metal(0x1c1d22, { roughness: 0.35 }), { rim: { color: 0xff8a30, strength: 0.9 } }),
+    glow: 0xff9a3c,
+  },
+  xanh_dem: {
+    name: "Xanh đêm",
+    shell: () =>
+      decorate(metal(0x2b2f86, { roughness: 0.28 }), {
+        rim: { color: 0x7fa8ff, strength: 0.45 },
+        seams: { color: 0x3fe0ff, strength: 2.4 },
+      }),
+    joints: () => decorate(metal(0x0d0e14, { roughness: 0.2 }), { rim: { color: 0x3fe0ff, strength: 0.9 } }),
+    glow: 0x5fe8ff,
+  },
+  den_cam: {
+    name: "Đen nhám cam",
+    shell: () =>
+      decorate(
         new THREE.MeshPhysicalMaterial({
-          color: 0x17181f,
-          metalness: 0.9,
-          roughness: 0.25,
-          emissive: 0xff7a1a,
-          emissiveIntensity: 0.18,
+          color: 0x26272c,
+          metalness: 0.55,
+          roughness: 0.55,
+          clearcoat: 0.3,
+          clearcoatRoughness: 0.4,
         }),
-        0xff8a30,
-        1.6,
-        1.8,
+        { rim: { color: 0xff9a50, strength: 0.35 }, seams: { color: 0xff7a1a, strength: 3.0 } },
       ),
-    visor: 0xff9a3c,
+    joints: () => decorate(metal(0x3a3b42, { roughness: 0.25 }), { rim: { color: 0xff8a30, strength: 0.7 } }),
+    glow: 0xff8a2a,
   },
   hologram: {
     name: "Hologram",
     shell: () =>
-      addRim(
+      decorate(
         new THREE.MeshStandardMaterial({
-          color: 0x2a9dff,
-          emissive: 0x1a6dff,
-          emissiveIntensity: 0.35,
-          metalness: 0.2,
-          roughness: 0.4,
+          color: 0x1f7fff,
+          emissive: 0x0a3dbf,
+          emissiveIntensity: 0.3,
+          metalness: 0.1,
+          roughness: 0.5,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.38,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
-        0x9fe8ff,
-        2.2,
-        2.0,
+        { rim: { color: 0x9fe8ff, strength: 1.8 }, scan: { color: 0x6fd8ff, strength: 0.6 } },
       ),
     joints: () =>
       new THREE.MeshBasicMaterial({
-        color: 0x9fe8ff,
+        color: 0x6fd8ff,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.55,
         blending: THREE.AdditiveBlending,
         toneMapped: false,
       }),
-    visor: 0xffffff,
+    glow: 0xbff4ff,
   },
 };
 
+export const DEFAULT_STYLE = "den_cam";
+
 export function applyStyle(character, key) {
-  const style = STYLES[key];
+  const style = STYLES[key] || STYLES[DEFAULT_STYLE];
   character.meshes.shell.material = style.shell();
   character.meshes.joints.material = style.joints();
 
-  // Kính mặt: đặt trước mặt, ngang mắt. Đơn vị theo xương đầu (cm trước khi thu nhỏ).
+  // Kính mặt và lõi ngực: gỡ cái cũ, gắn cái mới theo màu của kiểu
   const head = character.bones.Head;
-  const old = head.getObjectByName("visor");
-  if (old) head.remove(old);
-  const visor = makeVisor(style.visor);
-  visor.scale.set(9.6, 2.3, 10.6); // đầu ma-nơ-canh dài về phía trước: mặt ở z ≈ 14,7, hai bên x ≈ 8,7
-  visor.position.set(0, 9, 5);
-  head.add(visor);
+  const chest = character.bones.Spine2;
+  for (const [bone, name] of [
+    [head, "visor"],
+    [chest, "core"],
+  ]) {
+    const old = bone.getObjectByName(name);
+    if (old) bone.remove(old);
+  }
+  head.add(makeVisor(style.glow));
+  chest.add(makeCore(style.glow));
 }

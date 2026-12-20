@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Robot, HEIGHT } from "./robot.js";
-import { STYLES } from "./nhan_vat.js";
+import { STYLES, DEFAULT_STYLE, shaderTime } from "./nhan_vat.js";
 import { WebcamHand, MouseHand } from "./hand.js";
 import { FlickDetector, commandFromHand, handTilt } from "./gestures.js";
 import { drawStrings } from "./strings.js";
@@ -135,8 +135,8 @@ const KEY_MOVES = {
   KeyW: "vay",
   KeyD: "mua",
 };
-// Phím 1 / 2 / 3: đổi kiểu vẻ ngoài ngay khi đang chơi
-const STYLE_KEYS = { Digit1: "ngoc_trai", Digit2: "mecha", Digit3: "hologram" };
+// Phím 1 / 2 / 3 / 4: đổi kiểu vẻ ngoài ngay khi đang chơi
+const STYLE_KEYS = { Digit1: "trang_cam", Digit2: "xanh_dem", Digit3: "den_cam", Digit4: "hologram" };
 addEventListener("keydown", (e) => {
   if (e.code === "KeyH") {
     const help = document.getElementById("help");
@@ -168,6 +168,7 @@ let stringAlpha = 0;
 let time = 0;
 function step(dt) {
   time += dt;
+  shaderTime.value = time;
 
   const h = hand ? hand.update(time, width, height) : { present: false };
   if (h.present !== present) {
@@ -268,9 +269,9 @@ function loop() {
 // Chế độ ?quay=1: không tự chạy, công cụ gọi app.step(1/24) từng khung để GIF đều và lặp lại được.
 window.app = { robot, hud, keys, step, getHand: () => hand };
 
-const styleParam = params.get("kieu") || localStorage.getItem("kieu") || "mecha";
+const styleParam = params.get("kieu") || localStorage.getItem("kieu") || DEFAULT_STYLE;
 robot
-  .load(STYLES[styleParam] ? styleParam : "mecha")
+  .load(STYLES[styleParam] ? styleParam : DEFAULT_STYLE)
   .then(() => {
     hud.write("[ok] agent C03HJV75 online");
     if (params.get("quay") !== "1") requestAnimationFrame(loop);

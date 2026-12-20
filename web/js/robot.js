@@ -53,7 +53,7 @@ export class Robot {
     this.listeners = [];
   }
 
-  async load(style = "mecha") {
+  async load(style) {
     this.character = await loadCharacter();
     this.model = this.character.model;
     this.facing.add(this.model);
