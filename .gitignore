@@ -12,3 +12,5 @@ results/
 data/
 # Kết quả chạy thử nhanh (python -m src.runner.experiment --quick)
 reports/thu_nhanh/
+# Nhân vật và động tác Mixamo cho bản web 3D (cần có để app chạy ngay sau khi clone)
+!web/models/

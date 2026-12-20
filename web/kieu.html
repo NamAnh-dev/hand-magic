@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>So sánh kiểu vẻ ngoài</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 45% 40%, #2a2b31, #0b0c0f 75%); }
+      canvas { display: block; }
+      #ten { position: fixed; left: 16px; top: 12px; color: #ff9a3c; font: 700 18px monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="ten" hidden></div>
+    <script type="module">
+      // Trang xem thử 3 kiểu vẻ ngoài. ?kieu=ngoc_trai|mecha|hologram  &dong=lon_sau  &t=0.9
+      import * as THREE from "three";
+      import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+      import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+      import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+      import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+      import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+      import { loadCharacter, applyStyle, STYLES } from "./js/nhan_vat.js";
+
+      const q = new URLSearchParams(location.search);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.shadowMap.enabled = true;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      // Nền tối có quầng sáng nhẹ (vẽ bằng canvas 2D làm ảnh nền)
+      const bg = document.createElement("canvas");
+      bg.width = 512; bg.height = 512;
+      const g = bg.getContext("2d");
+      const grad = g.createRadialGradient(230, 200, 10, 256, 256, 360);
+      grad.addColorStop(0, "#2b2c33"); grad.addColorStop(0.6, "#131418"); grad.addColorStop(1, "#08090b");
+      g.fillStyle = grad; g.fillRect(0, 0, 512, 512);
+      scene.background = new THREE.CanvasTexture(bg);
+      scene.background.colorSpace = THREE.SRGBColorSpace;
+      scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.6;
+      const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+      camera.position.set(0, 1.9, 8.5);
+      camera.lookAt(0, 1.55, 0);
+
+      scene.add(new THREE.HemisphereLight(0xbfc8ff, 0x1a1410, 0.6));
+      const key = new THREE.DirectionalLight(0xfff1e0, 2.0);
+      key.position.set(-3, 6, 6);
+      key.castShadow = true;
+      scene.add(key);
+      const rim1 = new THREE.DirectionalLight(0xff8a30, 2.5);
+      rim1.position.set(5, 3, -5);
+      scene.add(rim1);
+      const rim2 = new THREE.DirectionalLight(0x5aa0ff, 2.0);
+      rim2.position.set(-5, 3, -4);
+      scene.add(rim2);
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(1.2, 48), new THREE.ShadowMaterial({ opacity: 0.45 }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.4, 2.2));
+      composer.addPass(new OutputPass());
+
+      const ch = await loadCharacter();
+      scene.add(ch.model);
+      const kieu = q.get("kieu") || "ngoc_trai";
+      applyStyle(ch, kieu);
+      document.getElementById("ten").textContent = STYLES[kieu].name;
+
+      const mixer = new THREE.AnimationMixer(ch.model);
+      let action = null;
+      window.show = (dong, t) => {
+        if (action) action.stop();
+        action = mixer.clipAction(ch.clips[dong]);
+        action.play();
+        mixer.setTime(Math.min(t, ch.clips[dong].duration - 0.01));
+        composer.render();
+      };
+      window.durations = Object.fromEntries(Object.entries(ch.clips).map(([k, c]) => [k, c.duration]));
+      show(q.get("dong") || "dung", parseFloat(q.get("t") || "0.5"));
+      window.ready = true;
+    </script>
+  </body>
+</html>
