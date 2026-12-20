@@ -5,7 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Robot, HEIGHT } from "./robot.js";
 import { STYLES, DEFAULT_STYLE, shaderTime } from "./nhan_vat.js";
 import { WebcamHand, MouseHand } from "./hand.js";
-import { FlickDetector, commandFromHand, handTilt } from "./gestures.js";
+import { FlickDetector, commandFromHand, handTilt, fingerCurls } from "./gestures.js";
 import { drawStrings } from "./strings.js";
 import { HandPredictor, PerfMeter } from "./motion.js";
 import { Hud } from "./hud.js";
@@ -214,6 +214,7 @@ const clock = new THREE.Clock();
 let present = false;
 let lastShape = null;
 let lastTips = null;
+let lastPalm = null; // vị trí lòng bàn tay ở mẫu trước (để tính vận tốc lắc)
 let stringAlpha = 0;
 
 // Một bước mô phỏng + vẽ. dt: số giây trôi qua kể từ bước trước.
@@ -271,13 +272,28 @@ function step(dt) {
     if (cmd.action) robot.play(cmd.action);
     lastShape = g.shape;
 
-    // Giật dây: đầu nhìn theo ngón giữa.
+    // Giật dây trực tiếp: ngón nào gập thì kéo chi đó của robot (dùng điểm đã lọc mượt).
+    // Chuột không có ngón: giữ chuột thì kéo cả 5 dây.
+    // (app.curls: công cụ quay GIF đặt độ gập giả lập, vì lúc quay không có webcam)
+    const mouseCurls = window.app.curls || [0, 0, 0, 0, 0].map(() => (g.shape === "nam" ? 1 : 0));
+    robot.setPull(hand.mode === "tay" ? fingerCurls(h.points) : mouseCurls);
+    // Bàn tay kéo ngang nhanh thì người robot lắc theo quán tính
+    if (h.fresh && lastPalm) {
+      const dtSample = Math.max(1e-3, h.sampleTime - lastPalm.time);
+      robot.setSway(((g.palm.x - lastPalm.x) / width / dtSample) * 0.8);
+    }
+    if (h.fresh) lastPalm = { x: g.palm.x, time: h.sampleTime };
+
+    // Đầu nhìn theo ngón giữa.
     const middle = tips[2];
     const clamp = (v, a) => Math.max(-a, Math.min(a, v));
     robot.setLook(clamp(((middle.x - head.x) / width) * 2.2, 0.7), clamp(((middle.y - head.y) / height) * 1.6, 0.5));
   } else {
     robot.setLook(0, 0);
+    robot.setPull([0, 0, 0, 0, 0]);
+    robot.setSway(0);
     lastShape = null;
+    lastPalm = null;
   }
 
   // Bàn phím ghi đè bàn tay
@@ -301,8 +317,8 @@ function step(dt) {
   stringAlpha += ((h.present ? 1 : 0) - stringAlpha) * (1 - Math.exp(-8 * dt));
   if (h.present) lastTips = tips;
   if (lastTips && stringAlpha > 0.02) {
-    const anchors = robot.attachPoints().map(toScreen);
-    drawStrings(ctx, lastTips, anchors, time, {
+    const groups = robot.attachGroups().map((group) => group.map(toScreen));
+    drawStrings(ctx, lastTips, groups, {
       tension: Math.min(1, robot.liftY / 1.0),
       alpha: stringAlpha,
       color: accent,

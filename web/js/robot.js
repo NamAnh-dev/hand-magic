@@ -53,6 +53,11 @@ export class Robot {
     this.shotWeight = 0;
     this.headLook = { yaw: 0, pitch: 0 };
     this.smoothLook = { yaw: 0, pitch: 0 };
+    // Giật dây: mức kéo 0..1 của từng sợi (cái, trỏ, giữa, áp út, út) và giá trị đã làm mượt
+    this.pull = [0, 0, 0, 0, 0];
+    this.smoothPull = [0, 0, 0, 0, 0];
+    this.sway = 0; // người lắc theo quán tính khi bàn tay di chuyển ngang
+    this.smoothSway = 0;
     this.listeners = [];
   }
 
@@ -99,6 +104,17 @@ export class Robot {
     this.lift = on;
   }
 
+  // Mức kéo của 5 sợi dây (ngón gập càng nhiều thì kéo càng mạnh):
+  // ngón cái → tay phải robot, trỏ → gối phải, giữa → ngực, áp út → gối trái, út → tay trái.
+  setPull(curls) {
+    this.pull = curls.slice(0, 5);
+  }
+
+  // Bàn tay di chuyển ngang nhanh thì người robot lắc ngược lại một chút (như con rối bị giật).
+  setSway(value) {
+    this.sway = Math.max(-1, Math.min(1, value));
+  }
+
   // Đầu nhìn theo ngón giữa (giật dây nhẹ lên trên động tác đang diễn).
   setLook(yaw, pitch) {
     this.headLook.yaw = yaw;
@@ -143,6 +159,7 @@ export class Robot {
   get state() {
     if (this.shot) return this.shot.move.state;
     if (this.lift || this.liftY > 0.25) return "gong";
+    if (Math.max(...this.smoothPull) > 0.55) return "gong"; // dây đang kéo mạnh: HEAVY LIFTING như video
     const speed = Math.abs(this.vx);
     if (speed > (WALK_SPEED + RUN_SPEED) / 2) return "chay";
     if (speed > 0.25) return "di";
@@ -209,7 +226,9 @@ export class Robot {
     this.liftWeight = damp(this.liftWeight, this.lift ? 1 : 0, 7, dt);
     this.root.position.y = this.liftY;
     // Đang treo thì người đung đưa nhẹ như con rối.
-    this.facing.rotation.z = damp(this.facing.rotation.z, this.lift ? Math.sin(this.clock * 2.2) * 0.07 : 0, 4, dt);
+    // cộng thêm lắc theo quán tính khi bàn tay kéo ngang
+    const swing = (this.lift ? Math.sin(this.clock * 2.2) * 0.07 : 0) - this.smoothSway * 0.18;
+    this.facing.rotation.z = damp(this.facing.rotation.z, swing, 5, dt);
 
     // --- Trộn các clip theo trọng số ---
     const s = Math.abs(this.vx);
@@ -225,22 +244,70 @@ export class Robot {
     this.actions.di.timeScale = 0.7 + 0.4 * walkPart;
     this.actions.chay.timeScale = 0.85 + 0.25 * runPart;
 
-    this.restoreHead();
+    this.restorePose();
     this.mixer.update(dt);
-    this.saveHead();
+    this.savePose();
     this.applyLook(dt);
+    this.applyPull(dt);
   }
 
-  // Bộ trộn clip chỉ ghi góc xương khi giá trị đổi, nên trước khi chạy clip phải trả đầu về tư thế
-  // thuần của clip, nếu không góc "nhìn theo ngón tay" sẽ bị cộng dồn mãi.
-  restoreHead() {
-    const head = this.character.bones.Head;
-    if (head.userData.pure) head.quaternion.copy(head.userData.pure);
+  // Các xương được "giật dây" cộng thêm góc lên trên clip.
+  puppetBones() {
+    const b = this.character.bones;
+    return [b.Head, b.Spine1, b.RightArm, b.RightForeArm, b.LeftArm, b.LeftForeArm, b.RightUpLeg, b.RightLeg, b.LeftUpLeg, b.LeftLeg];
   }
 
-  saveHead() {
-    const head = this.character.bones.Head;
-    head.userData.pure = (head.userData.pure || new THREE.Quaternion()).copy(head.quaternion);
+  // Bộ trộn clip chỉ ghi góc xương khi giá trị đổi, nên trước khi chạy clip phải trả các xương về tư thế
+  // thuần của clip (đã lưu), nếu không góc cộng thêm sẽ bị cộng dồn mãi.
+  restorePose() {
+    for (const bone of this.puppetBones()) {
+      if (bone.userData.pure) bone.quaternion.copy(bone.userData.pure);
+    }
+  }
+
+  savePose() {
+    for (const bone of this.puppetBones()) {
+      bone.userData.pure = (bone.userData.pure || new THREE.Quaternion()).copy(bone.quaternion);
+    }
+  }
+
+  // Xoay thêm một xương quanh một trục cho trong không gian thế giới (không phụ thuộc trục riêng của xương).
+  addWorldRotation(bone, worldAxis, angle) {
+    if (!bone || Math.abs(angle) < 1e-4) return;
+    const parentRot = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const axis = worldAxis.clone().applyQuaternion(parentRot).normalize();
+    bone.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, angle));
+    bone.updateMatrixWorld(true);
+  }
+
+  // Giật dây: kéo tay sang ngang lên trên, kéo gối ra trước lên trên, kéo ngực ngửa lên.
+  // Mượt nhờ giảm chấn; lúc đang lộn / xoay thì giảm tác dụng để không phá động tác.
+  applyPull(dt) {
+    const strength = this.shot ? 0.25 : 1;
+    for (let i = 0; i < 5; i++) {
+      this.smoothPull[i] = damp(this.smoothPull[i], this.pull[i] * strength, 10, dt);
+    }
+    this.smoothSway = damp(this.smoothSway, this.sway, 6, dt);
+
+    const b = this.character.bones;
+    const turn = this.facing.getWorldQuaternion(new THREE.Quaternion());
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(turn); // hướng mặt robot
+    const side = new THREE.Vector3(1, 0, 0).applyQuaternion(turn); // sang trái của robot
+    const [thumb, index, middle, ring, pinky] = this.smoothPull;
+
+    // Tay: cánh tay trên giơ sang ngang (tối đa ~95°), cẳng tay hơi gập
+    this.addWorldRotation(b.RightArm, forward, -thumb * 1.65);
+    this.addWorldRotation(b.RightForeArm, forward, -thumb * 0.5);
+    this.addWorldRotation(b.LeftArm, forward, pinky * 1.65);
+    this.addWorldRotation(b.LeftForeArm, forward, pinky * 0.5);
+    // Chân: đùi nâng ra trước (tối đa ~70°), cẳng chân gập về sau như bị kéo ở gối
+    this.addWorldRotation(b.RightUpLeg, side, -index * 1.2);
+    this.addWorldRotation(b.RightLeg, side, index * 1.6);
+    this.addWorldRotation(b.LeftUpLeg, side, -ring * 1.2);
+    this.addWorldRotation(b.LeftLeg, side, ring * 1.6);
+    // Ngực ngửa ra sau, đầu ngẩng lên
+    this.addWorldRotation(b.Spine1, side, -middle * 0.35);
+    this.addWorldRotation(b.Head, side, -middle * 0.3);
   }
 
   applyLook(dt) {
@@ -253,12 +320,19 @@ export class Robot {
     this.character.bones.Head.quaternion.multiply(turn);
   }
 
-  // 5 điểm buộc dây (toạ độ thế giới), theo thứ tự ngón cái → ngón út.
+  // Điểm buộc dây (toạ độ thế giới), mỗi ngón 2 điểm, theo thứ tự ngón cái → ngón út
+  // (giống video: mỗi đầu ngón nối 2–3 điểm trên robot nên dây chụm lại ở đầu ngón).
   // Robot quay mặt ra camera nên tay phải của robot nằm bên trái màn hình.
-  attachPoints() {
+  attachGroups() {
     const b = this.character.bones;
-    const order = [b.RightHand, b.RightLeg, b.HeadTop_End || b.Head, b.LeftLeg, b.LeftHand];
-    return order.map((bone) => bone.getWorldPosition(new THREE.Vector3()));
+    const groups = [
+      [b.RightHand, b.RightForeArm], // ngón cái: bàn tay + khuỷu tay phải
+      [b.RightLeg, b.RightFoot], // ngón trỏ: gối + cổ chân phải
+      [b.HeadTop_End || b.Head, b.Spine2], // ngón giữa: đỉnh đầu + ngực
+      [b.LeftLeg, b.LeftFoot], // ngón áp út: gối + cổ chân trái
+      [b.LeftHand, b.LeftForeArm], // ngón út: bàn tay + khuỷu tay trái
+    ];
+    return groups.map((group) => group.filter(Boolean).map((bone) => bone.getWorldPosition(new THREE.Vector3())));
   }
 
   // Đỉnh đầu (thế giới): để đặt thẻ AGENT bám theo cả khi đang lộn.

@@ -77,9 +77,17 @@ export async function loadCharacter(base = "models/") {
       else meshes.shell = obj;
     }
   });
+  // Lấy xương từ bộ xương mà lớp vỏ thực sự dùng để biến dạng (file Mixamo có vài xương phụ trùng tên,
+  // lấy nhầm xương phụ thì xoay nó không làm robot cử động).
   const bones = {};
+  for (const bone of meshes.shell.skeleton.bones) {
+    const name = bone.name.replace("mixamorig", "");
+    if (!bones[name]) bones[name] = bone;
+  }
+  // Xương cuối (đỉnh đầu, đầu ngón) không có trong bộ xương biến dạng: lấy từ cây đối tượng
   model.traverse((obj) => {
-    if (obj.isBone) bones[obj.name.replace("mixamorig", "")] = obj;
+    const name = obj.name.replace("mixamorig", "");
+    if (obj.isBone && !bones[name]) bones[name] = obj;
   });
   return { model, clips, meshes, bones, scale };
 }

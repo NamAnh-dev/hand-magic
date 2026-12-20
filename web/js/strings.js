@@ -1,78 +1,63 @@
-// Vẽ dây cam nối 5 đầu ngón tay với 5 điểm trên robot.
-// Giống video mẫu: mỗi ngón tỏa ra một bó sợi mảnh, cong, võng xuống và phát sáng (màu theo bảng màu).
+// Vẽ dây nối 5 đầu ngón tay với các điểm buộc trên robot, giống video mẫu:
+// - mỗi dây là MỘT sợi mảnh, cong mượt, võng nhẹ xuống (không tách sợi, không lắc lư)
+// - mỗi đầu ngón nối với 2 điểm trên robot, nên các sợi chụm lại ở đầu ngón
+// - chấm trắng phát sáng ở đầu ngón, chấm nhỏ ở điểm buộc trên robot
+//
+// groups: mảng 5 phần tử (cái → út), mỗi phần tử là danh sách điểm buộc {x, y} trên màn hình.
 
-const FIBERS = 6; // số sợi trong một bó
-
-// color: màu nhấn {r, g, b} (0..255), lấy theo bảng màu của robot.
-export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1, color = { r: 255, g: 154, b: 60 } } = {}) {
+export function drawStrings(ctx, tips, groups, { tension = 0, alpha = 1, color = { r: 79, g: 230, b: 255 } } = {}) {
   const { r, g, b } = color;
-  // Pha thêm trắng để sợi sáng hơn ở giữa bó
-  const light = (k) => `${Math.round(r + (255 - r) * k)}, ${Math.round(g + (255 - g) * k)}, ${Math.round(b + (255 - b) * k)}`;
   ctx.save();
-  ctx.globalCompositeOperation = "lighter"; // sợi chồng lên nhau thì sáng hơn
   ctx.lineCap = "round";
 
   for (let f = 0; f < 5; f++) {
     const tip = tips[f];
-    const end = anchors[f];
-    if (!tip || !end) continue;
-    const dx = end.x - tip.x;
-    const dy = end.y - tip.y;
-    const len = Math.hypot(dx, dy);
-    // Pháp tuyến của đoạn thẳng (để tách các sợi ra hai bên)
-    const nx = -dy / (len || 1);
-    const ny = dx / (len || 1);
+    if (!tip) continue;
+    for (const end of groups[f] || []) {
+      const len = Math.hypot(end.x - tip.x, end.y - tip.y);
+      // Dây võng như sợi chỉ treo: điểm giữa hạ xuống theo độ dài dây; dây càng căng càng ít võng.
+      const sag = Math.min(140, len * 0.22) * (1 - 0.85 * tension);
+      const cx = (tip.x + end.x) / 2;
+      const cy = (tip.y + end.y) / 2 + sag;
 
-    for (let k = 0; k < FIBERS; k++) {
-      const side = k / (FIBERS - 1) - 0.5; // -0.5 .. 0.5
-      // Mỗi sợi một độ võng khác nhau một chút; dây càng căng càng ít võng.
-      const sag = len * (0.26 + 0.07 * Math.sin(k * 2.3 + f)) * (1 - 0.8 * tension);
-      const sway = Math.sin(time * 1.4 + k * 0.9 + f * 1.7) * 5;
-      const spreadMid = side * len * 0.12;
-      const cx = (tip.x + end.x) / 2 + nx * (spreadMid + sway);
-      const cy = (tip.y + end.y) / 2 + ny * (spreadMid + sway) + sag;
-      // Ở đầu robot các sợi tách nhẹ ra như sợi tua
-      const ex = end.x + nx * side * 10;
-      const ey = end.y + ny * side * 10;
-
-      // Lớp sáng mờ bên dưới
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.05 * alpha})`;
-      ctx.lineWidth = 5;
+      // Quầng sáng mờ bên dưới
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.16 * alpha})`;
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
-      ctx.quadraticCurveTo(cx, cy, ex, ey);
+      ctx.quadraticCurveTo(cx, cy, end.x, end.y);
       ctx.stroke();
 
-      // Sợi chính mảnh
-      ctx.strokeStyle = `rgba(${light(0.25 * Math.abs(side))}, ${0.42 * alpha})`;
-      ctx.lineWidth = 1;
+      // Sợi chính
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.95 * alpha})`;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
-      ctx.quadraticCurveTo(cx, cy, ex, ey);
+      ctx.quadraticCurveTo(cx, cy, end.x, end.y);
       ctx.stroke();
+
+      // Chấm nhỏ ở điểm buộc trên robot
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.9 * alpha})`;
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, 2.6, 0, Math.PI * 2);
+      ctx.fill();
     }
-
-    // Điểm buộc trên robot
-    ctx.fillStyle = `rgba(${light(0.1)}, ${0.9 * alpha})`;
-    ctx.beginPath();
-    ctx.arc(end.x, end.y, 2.5, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   // Chấm trắng phát sáng ở đầu ngón
-  ctx.globalCompositeOperation = "source-over";
   for (const tip of tips) {
-    const glow = ctx.createRadialGradient(tip.x, tip.y, 0, tip.x, tip.y, 14);
-    glow.addColorStop(0, `rgba(255, 255, 255, ${0.9 * alpha})`);
-    glow.addColorStop(0.35, `rgba(${light(0.6)}, ${0.35 * alpha})`);
+    if (!tip) continue;
+    const glow = ctx.createRadialGradient(tip.x, tip.y, 0, tip.x, tip.y, 13);
+    glow.addColorStop(0, `rgba(255, 255, 255, ${0.85 * alpha})`);
+    glow.addColorStop(0.4, `rgba(${r}, ${g}, ${b}, ${0.3 * alpha})`);
     glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(tip.x, tip.y, 14, 0, Math.PI * 2);
+    ctx.arc(tip.x, tip.y, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
     ctx.beginPath();
-    ctx.arc(tip.x, tip.y, 4.5, 0, Math.PI * 2);
+    ctx.arc(tip.x, tip.y, 5, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();

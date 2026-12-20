@@ -48,6 +48,24 @@ export function extendedFingers(points) {
   return result;
 }
 
+// Mỗi ngón gập bao nhiêu: 0 = duỗi thẳng, 1 = gập hẳn. Thứ tự: cái, trỏ, giữa, áp út, út.
+// Dùng để "giật dây" liên tục: ngón nào gập thì sợi dây của ngón đó kéo chi tương ứng của robot lên.
+//   - 4 ngón dài: so khoảng cách đầu ngón → cổ tay với khớp gốc ngón → cổ tay
+//     (duỗi: khoảng 1,9 lần; gập: khoảng 1,0 lần)
+//   - ngón cái: khoảng cách đầu ngón cái → khớp gốc ngón trỏ, chia cỡ bàn tay (duỗi ~0,9, gập ~0,3)
+export function fingerCurls(points) {
+  const wrist = points[0];
+  const size = palmSize(points);
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  const curls = [clamp01((0.85 - distance(points[4], points[5]) / size) / 0.5)];
+  const bases = [5, 9, 13, 17];
+  for (let f = 1; f < 5; f++) {
+    const ratio = distance(points[FINGER_TIPS[f]], wrist) / distance(points[bases[f - 1]], wrist);
+    curls.push(clamp01((1.8 - ratio) / 0.75));
+  }
+  return curls;
+}
+
 // Đặt tên cho hình dạng bàn tay.
 //   "chum"  : chụm ngón cái và ngón trỏ (đấm)
 //   "nam"   : nắm tay (gồng, bị dây nhấc lên)
