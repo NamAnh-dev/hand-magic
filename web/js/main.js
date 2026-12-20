@@ -11,6 +11,7 @@ import { HandPredictor, PerfMeter } from "./motion.js";
 import { Hud } from "./hud.js";
 
 const params = new URLSearchParams(location.search);
+const QUAY = params.get("quay") === "1"; // chế độ quay GIF: công cụ gọi app.step() từng khung
 
 // ---------- Cảnh 3D ----------
 const canvas = document.getElementById("scene");
@@ -224,12 +225,15 @@ function step(dt) {
   time += dt;
   shaderTime.value = time;
 
-  const h = hand ? hand.update(width, height) : { present: false };
+  // Đồng hồ chung cho bàn tay và bộ đoán: bình thường là giờ thật; khi quay GIF (?quay=1) là giờ mô phỏng,
+  // vì lúc quay mỗi khung có thể mất vài trăm ms giờ thật.
+  const now = QUAY ? time : performance.now() / 1000;
+  const h = hand ? hand.update(width, height, now) : { present: false };
   if (h.fresh && hand.lastDetectMs !== undefined && hand.mode === "tay") perf.add("detect", hand.lastDetectMs);
   // Mẫu tay mới (30 lần/giây) đưa vào bộ đoán; lúc vẽ (60 lần/giây) lấy vị trí đoán.
   if (h.present && h.fresh) predictor.add(h.sampleTime, h.tips);
   if (!h.present) predictor.reset();
-  const tips = h.present ? predictor.at(performance.now() / 1000) || h.tips : null;
+  const tips = h.present ? predictor.at(now) || h.tips : null;
   if (h.present !== present) {
     present = h.present;
     hud.setTracking(present, hand && hand.mode);
@@ -345,7 +349,7 @@ robot
   .then(() => {
     setAccent(STYLES[robot.style].accent);
     hud.write("[ok] agent C03HJV75 online");
-    if (params.get("quay") !== "1") requestAnimationFrame(loop);
+    if (!QUAY) requestAnimationFrame(loop);
     startHand().then(() => (window.app.ready = true));
   })
   .catch((err) => {

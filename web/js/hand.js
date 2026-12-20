@@ -97,8 +97,9 @@ export class MouseHand {
 
   async start() {}
 
-  update() {
-    const time = performance.now() / 1000;
+  // now: đồng hồ chung (giây) do main.js đưa vào
+  update(width, height, now) {
+    const time = now;
     if (!this.pos) return { present: false, fresh: true };
     this.curl += ((this.down ? 1 : 0) - this.curl) * 0.25;
     const { x, y } = this.pos;
