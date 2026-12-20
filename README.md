@@ -7,9 +7,9 @@
 **In English:** A 2D physics runner (Pygame + pymunk) you can control with hand gestures (MediaPipe) or the keyboard.
 Every run is recorded as an episode in a simplified LeRobot layout, and a small PyTorch policy is trained with
 behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it. Relabeling the same states with consistent labels restores 100%, and a lower jump threshold (0.2–0.3) clears 95–100% of hard levels, so the policy "knows" when to jump but argmax waits too long. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
-Python, 99 tests, runs on CPU, with a Streamlit web demo.
+Python, 100 tests, runs on CPU, with a Streamlit web demo.
 
-**Trạng thái:** phần 1 của v2 xong (20/12/2026). Phần 2 "robot rối dây" đang làm (xem mục "Phần 2" gần cuối trang). Game, ghi dữ liệu, train và đo đều chạy được. 99 test (gồm cả phần 2;
+**Trạng thái:** phần 1 của v2 xong (20/12/2026). Phần 2 "robot rối dây" đang làm (xem mục "Phần 2" gần cuối trang). Game, ghi dữ liệu, train và đo đều chạy được. 100 test (gồm cả phần 2;
 1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
 (30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
 
@@ -222,6 +222,9 @@ chân. Mục tiêu cuối: **AI học cách giật dây từ cách bạn giật 
   đẩy, lực tối đa có giới hạn để mô phỏng không "nổ"); điểm điều khiển là vật thể kinematic, chạy tối đa 450 pixel / giây.
 - **Tự giữ thăng bằng** (bật / tắt được): lực nâng nhẹ ở thân + mô-men giữ thân thẳng (kiểu PD) + lò xo xoay ở khớp.
   Tắt đi thì thả dây là robot sụp như rối thật. Đây sẽ là một biến trong thí nghiệm: người lo ý định, máy lo đứng vững.
+- Hình robot giáp đỏ: 6 bộ phận vẽ sẵn (PNG nền trong suốt, tạo bằng công cụ tạo ảnh rồi tách nền, ở `src/puppet/art/`).
+  Mỗi khung hình, từng bộ phận được xoay theo góc của nó trong pymunk và đặt sao cho khớp trên hình trùng khớp thật,
+  nên hình luôn bám đúng khung vật lý (`src/puppet/robot_art.py`).
 - Thử thách 1 "Tới cờ, né đá rơi": đá được báo trước 1 giây rồi mới rơi, trúng đầu / thân mất 1 trong 3 mạng, 45 giây.
 - Điều khiển bằng 5 ngón tay (hiệu chỉnh dáng nghỉ bằng phím K, lọc rung EMA), bằng chuột + phím A S D F G,
   hoặc người chơi bằng code (đi tới cờ, chạy nhanh khi thấy đá sắp rơi: tới cờ 20/20 lượt thử).

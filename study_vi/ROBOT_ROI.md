@@ -1,6 +1,6 @@
 # Đọc trước – Robot rối dây (Hand Magic phần 2)
 
-Đọc theo thứ tự: `robot.py` → `world.py` → `controls.py` → `episodes.py` → `visuals.py` → `game.py`
+Đọc theo thứ tự: `robot.py` → `world.py` → `controls.py` → `episodes.py` → `robot_art.py` → `visuals.py` → `game.py`
 (tất cả trong `src/puppet/`). Mở kèm `tests/test_puppet.py`: mỗi test là một ví dụ "làm thế này → phải thấy thế kia".
 
 ## 1. Vì sao lại là con rối?
@@ -46,7 +46,18 @@ Câu hỏi thí nghiệm ở giai đoạn 2: bật / tắt phần này thì ngư
    Mỗi người có bàn tay và thói quen giơ tay khác nhau, nên không có bước này thì người này thấy dây căng, người kia thấy dây chùng.
 4. Lọc rung EMA: `mới = 0,5 x đo được + 0,5 x cũ`. Mượt hơn nhưng trễ thêm khoảng 1 khung hình.
 
-## 5. Dữ liệu ghi lại (episodes.py)
+## 5. Ghép hình vẽ vào khung vật lý (robot_art.py)
+
+Mỗi bộ phận là một hình PNG nền trong suốt, vẽ thẳng đứng. Trên mỗi hình, mình đo sẵn khớp trên và khớp dưới nằm ở
+bao nhiêu phần chiều cao (ví dụ cánh tay: vai ở 0,18, khuỷu ở 0,72). Sau đó:
+
+1. Phóng / thu hình sao cho khoảng cách hai khớp trên hình bằng chiều dài khúc tay đó trong pymunk.
+2. Mỗi khung hình: xoay hình theo góc của bộ phận (`body.angle`), dán sao cho khớp trên của hình trùng khớp trên thật.
+
+Hình được thu sẵn ở cỡ gấp đôi rồi mỗi khung xoay + thu nhỏ một nửa (`rotozoom` có làm mượt) để viền không răng cưa.
+Tay chân bị bóp hẹp bề ngang một chút cho dáng thon. Bên phải dùng hình bên trái lật ngang.
+
+## 6. Dữ liệu ghi lại (episodes.py)
 
 Giống phần 1, theo bố cục LeRobot: mỗi lượt là một file parquet, mỗi dòng một bước (1/30 giây).
 
@@ -55,7 +66,7 @@ Giống phần 1, theo bố cục LeRobot: mỗi lượt là một file parquet,
 - Hành động: 10 số = toạ độ 5 điểm điều khiển chia cho kích thước màn chơi (khoảng 0..1).
   Khác phần 1 (3 hành động rời rạc, bài toán phân loại), ở đây AI phải đưa ra 10 số liên tục: bài toán **hồi quy**.
 
-## 6. Kế hoạch
+## 7. Kế hoạch
 
 | Giai đoạn | Việc | Câu hỏi đo được |
 | --- | --- | --- |
