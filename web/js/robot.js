@@ -168,7 +168,8 @@ export class Robot {
     }
 
     // --- Bị dây nhấc lên (nắm tay): lò xo kéo lên, thả ra thì rơi xuống ---
-    const liftTarget = this.lift ? 1.0 + 0.06 * Math.sin(this.clock * 3.6) : 0;
+    // Clip "bị treo" đã tự nâng hông lên, nên dây chỉ cần nhấc thêm một chút.
+    const liftTarget = this.lift ? 0.35 + 0.05 * Math.sin(this.clock * 3.6) : 0;
     const k = this.lift ? 26 : 38;
     const c = this.lift ? 7 : 6;
     this.liftVel += (k * (liftTarget - this.liftY) - c * this.liftVel) * dt;
