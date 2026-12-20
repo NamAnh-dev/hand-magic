@@ -1,0 +1,7 @@
+# Màu của app web giống game (phong cách "Neural Arcade")
+[theme]
+base = "dark"
+primaryColor = "#A78BFA"
+backgroundColor = "#101827"
+secondaryBackgroundColor = "#1D2B45"
+textColor = "#EAF2FF"

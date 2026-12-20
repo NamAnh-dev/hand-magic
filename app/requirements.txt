@@ -1,0 +1,11 @@
+# Thư viện cho app web (Streamlit Community Cloud đọc file này vì nó nằm cạnh streamlit_app.py).
+# Không cần webcam nên bỏ mediapipe / opencv cho nhẹ. PyTorch lấy bản CPU (bản mặc định trên Linux kèm CUDA, rất nặng).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+streamlit>=1.40
+pygame>=2.5
+pymunk>=7.0
+numpy>=1.26
+pandas>=2.0
+pillow>=10
+tabulate>=0.9
