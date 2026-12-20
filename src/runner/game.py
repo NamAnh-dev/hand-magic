@@ -19,7 +19,7 @@ import pygame
 
 from src.runner.controls import action_from_gesture, action_from_keys
 from src.runner.demo_player import ScriptedPlayer
-from src.runner.episodes import Episode, save_episode
+from src.runner.episodes import Episode, finish_episode, save_episode
 from src.runner.level import make_level
 from src.runner.world import (
     ACTION_NAMES,
@@ -222,9 +222,8 @@ def main():
         else:
             banner = OUTCOME_TEXT[world.outcome]
             if result_timer == 0 and args.record:
-                episode.source, episode.outcome = control.source, world.outcome
-                episode.progress, episode.obstacles_passed = world.progress(), world.obstacles_passed()
-                episode.obstacles_total = len(world.level.obstacles)
+                episode.source = control.source
+                finish_episode(episode, world)
                 save_episode(Path(args.record), episode)
                 saved += 1
             result_timer += 1

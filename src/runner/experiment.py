@@ -23,10 +23,10 @@ from src.runner.demo_player import ScriptedPlayer
 from src.runner.episodes import Episode, play_episode
 from src.runner.level import make_level
 from src.runner.policy import (
-    PolicyPlayer,
     accuracy,
     dagger_round,
     episodes_to_arrays,
+    play_many,
     save_policy,
     train_policy,
 )
@@ -73,11 +73,18 @@ def make_demos(style: str, count: int, first_seed: int = DEMO_SEED) -> tuple[lis
     return kept, dropped
 
 
-def evaluate(make_player, kind: str, n_levels: int) -> dict:
-    """Cho người chơi tự chơi n màn chưa thấy bao giờ. make_player(seed) tạo người chơi mới cho mỗi màn."""
-    episodes = [play_episode(make_player(seed), seed, kind, source="ai")
-                for seed in range(TEST_SEED, TEST_SEED + n_levels)]
-    return summarize(episodes)
+def code_player(make_player):
+    """Cách chơi các màn đo của người chơi bằng code: make_player(seed) tạo người chơi mới cho mỗi màn."""
+    def play_levels(seeds, kind):
+        return [play_episode(make_player(seed), seed, kind, source="code") for seed in seeds]
+    return play_levels
+
+
+def ai_player(model, sample: bool = False, seed: int = 0):
+    """Cách chơi các màn đo của AI: chơi mọi màn cùng lúc cho nhanh (xem play_many)."""
+    def play_levels(seeds, kind):
+        return play_many(model, seeds, kind, sample=sample, seed=seed)
+    return play_levels
 
 
 def summarize(episodes: list[Episode]) -> dict:
@@ -94,11 +101,12 @@ def summarize(episodes: list[Episode]) -> dict:
     }
 
 
-def evaluate_both(make_player, n_test: int) -> dict:
-    """Đo trên màn thường và màn lạ, gộp vào một dict có tiền tố."""
+def evaluate_both(play_levels, n_test: int) -> dict:
+    """Chơi n màn đo chưa thấy bao giờ, cả màn thường lẫn màn lạ. Gộp vào một dict có tiền tố."""
+    seeds = list(range(TEST_SEED, TEST_SEED + n_test))
     row = {}
     for kind in ("thuong", "la"):
-        for key, value in evaluate(make_player, kind, n_test).items():
+        for key, value in summarize(play_levels(seeds, kind)).items():
             row[f"{kind}_{key}"] = value
     return row
 
@@ -126,7 +134,7 @@ def experiment_demo_count(n_demos: list[int], train_seeds: list[int], n_test: in
                            "so_buoc_mau": len(y), "luot_mau_bi_bo": dropped,
                            "do_chinh_xac_train": accuracy(model, x, y),
                            "do_chinh_xac_kiem_dinh": accuracy(model, x_valid, y_valid)}
-                    row.update(evaluate_both(lambda s, m=model, b=sample: PolicyPlayer(m, b, s), n_test))
+                    row.update(evaluate_both(ai_player(model, sample, seed), n_test))
                     rows.append(row)
                     print(f"  {style:12s} n={n:3d} seed={seed} {decode:8s} "
                           f"thuong={row['thuong_qua_man']:.0%} la={row['la_qua_man']:.0%}", flush=True)
@@ -138,12 +146,13 @@ def experiment_baselines(n_test: int, styles: list[str]) -> pd.DataFrame:
     rows = []
     for style in styles:
         row = {"nguoi_choi": f"code_{style}"}
-        row.update(evaluate_both(lambda s, st=style: ScriptedPlayer(DEMO_STYLES[st], seed=s), n_test))
+        row.update(evaluate_both(code_player(lambda s, st=style: ScriptedPlayer(DEMO_STYLES[st], seed=s)),
+                                 n_test))
         rows.append(row)
     valid, _ = make_demos("chuan", 20, first_seed=VALID_SEED)
     _, y_valid = episodes_to_arrays(valid)
     row = {"nguoi_choi": "luon_chay", "do_chinh_xac_kiem_dinh": float(np.mean(y_valid == RUN))}
-    row.update(evaluate_both(lambda s: AlwaysRun(), n_test))
+    row.update(evaluate_both(code_player(lambda s: AlwaysRun()), n_test))
     rows.append(row)
     return pd.DataFrame(rows)
 
@@ -176,7 +185,7 @@ def experiment_dagger(start_demos: int, rounds: int, per_round: int, train_seeds
                     x, y = np.concatenate([x, new_x]), np.concatenate([y, new_y])
                     model = train_policy(x, y, updates=updates, seed=seed)
                 row = {"cach": method, "vong": round_index, "seed": seed, "so_buoc": len(y)}
-                row.update(evaluate_both(lambda s, m=model: PolicyPlayer(m), n_test))
+                row.update(evaluate_both(ai_player(model), n_test))
                 rows.append(row)
                 print(f"  {method:8s} vong={round_index} seed={seed} thuong={row['thuong_qua_man']:.0%}",
                       flush=True)

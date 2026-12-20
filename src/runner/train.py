@@ -11,8 +11,8 @@ import argparse
 from pathlib import Path
 
 from src.runner.episodes import load_episodes
-from src.runner.experiment import evaluate_both
-from src.runner.policy import PolicyPlayer, accuracy, episodes_to_arrays, save_policy, train_policy
+from src.runner.experiment import ai_player, evaluate_both
+from src.runner.policy import accuracy, episodes_to_arrays, save_policy, train_policy
 
 
 def main():
@@ -34,7 +34,7 @@ def main():
     print(f"Độ chính xác trên dữ liệu mẫu: {accuracy(model, x, y):.1%} "
           "(con số này dễ gây ảo tưởng, xem README)")
 
-    result = evaluate_both(lambda seed: PolicyPlayer(model), args.n_test)
+    result = evaluate_both(ai_player(model), args.n_test)
     print(f"Qua màn thường: {result['thuong_qua_man']:.0%}, qua màn lạ: {result['la_qua_man']:.0%}")
     print(f"Đã lưu model vào {args.out}")
 

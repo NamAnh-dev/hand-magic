@@ -24,6 +24,7 @@ from src.runner.policy import (
     dagger_round,
     episodes_to_arrays,
     load_policy,
+    play_many,
     save_policy,
     train_policy,
 )
@@ -118,6 +119,14 @@ def test_save_and_load_policy_gives_same_outputs(trained_model, tmp_path):
     x = torch.rand(20, len(OBS_NAMES))
     with torch.no_grad():
         assert torch.allclose(loaded(x), trained_model(x))
+
+
+def test_play_many_matches_playing_one_level_at_a_time(trained_model):
+    seeds = [5000, 5001, 5002]
+    together = play_many(trained_model, seeds)
+    one_by_one = [play_episode(PolicyPlayer(trained_model), seed, source="ai") for seed in seeds]
+    assert [ep.actions for ep in together] == [ep.actions for ep in one_by_one]
+    assert [ep.outcome for ep in together] == [ep.outcome for ep in one_by_one]
 
 
 def test_sampling_player_returns_valid_actions(trained_model):

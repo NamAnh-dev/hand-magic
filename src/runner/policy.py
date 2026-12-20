@@ -17,7 +17,8 @@ import torch
 from torch import nn
 
 from src.runner.demo_player import expert_action
-from src.runner.episodes import Episode, play_episode
+from src.runner.episodes import Episode, finish_episode, play_episode
+from src.runner.level import make_level
 from src.runner.world import OBS_NAMES, RunnerWorld
 
 N_ACTIONS = 3
@@ -100,6 +101,39 @@ class PolicyPlayer:
             probabilities = torch.softmax(scores, dim=1)
             return int(torch.multinomial(probabilities, 1, generator=self.generator).item())
         return int(scores.argmax(dim=1).item())
+
+
+def play_many(model: PolicyNet, level_seeds: list[int], level_kind: str = "thuong",
+              sample: bool = False, seed: int = 0) -> list[Episode]:
+    """Cho AI chơi nhiều màn CÙNG LÚC (kết quả giống chơi từng màn bằng PolicyPlayer, chỉ nhanh hơn).
+
+    Gọi mạng nơ-ron một lần cho mọi màn đang chơi ở mỗi bước, thay vì một lần cho mỗi màn:
+    gọi PyTorch rất nhiều lần với 1 dòng dữ liệu chậm hơn nhiều so với vài lần với 100 dòng.
+    """
+    worlds = [RunnerWorld(make_level(s, level_kind), start_jitter=20.0, seed=s) for s in level_seeds]
+    episodes = [Episode(level_seed=s, level_kind=level_kind, source="ai") for s in level_seeds]
+    generator = torch.Generator().manual_seed(seed)
+    playing = list(range(len(worlds)))
+
+    while playing:
+        observations = [worlds[i].observation() for i in playing]
+        with torch.no_grad():
+            scores = model(torch.tensor(observations, dtype=torch.float32))
+        if sample:
+            actions = torch.multinomial(torch.softmax(scores, dim=1), 1, generator=generator)[:, 0]
+        else:
+            actions = scores.argmax(dim=1)
+
+        still_playing = []
+        for i, observation, action in zip(playing, observations, actions.tolist(), strict=True):
+            episodes[i].observations.append(observation)
+            episodes[i].actions.append(action)
+            if worlds[i].step(action).done:
+                finish_episode(episodes[i], worlds[i])
+            else:
+                still_playing.append(i)
+        playing = still_playing
+    return episodes
 
 
 class ExpertLabeler:

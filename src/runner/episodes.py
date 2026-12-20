@@ -56,14 +56,18 @@ def play_episode(player, level_seed: int, level_kind: str = "thuong", source: st
         action = player.act(world)
         episode.observations.append(observation)
         episode.actions.append(action)
-        result = world.step(action)
-        if result.done:
+        if world.step(action).done:
             break
-    episode.outcome = result.outcome
+    finish_episode(episode, world)
+    return episode
+
+
+def finish_episode(episode: Episode, world: RunnerWorld) -> None:
+    """Ghi kết quả cuối cùng của lượt chơi vào episode."""
+    episode.outcome = world.outcome
     episode.progress = world.progress()
     episode.obstacles_passed = world.obstacles_passed()
     episode.obstacles_total = len(world.level.obstacles)
-    return episode
 
 
 # ---------------------------------------------------------------------------
