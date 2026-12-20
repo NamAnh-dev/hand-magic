@@ -4,9 +4,8 @@ Nguyên tắc: file này CHỈ VẼ. Nó đọc trạng thái của thế giới
 nên đổi đồ hoạ không ảnh hưởng tới vật lý và tới số liệu đo của AI. Co giãn, rung màn hình... chỉ là vẽ,
 hitbox của nhân vật vẫn là hình chữ nhật 28 x 36 pixel như trong world.py.
 
-Phong cách "Neural Arcade" (chọn sau khi bàn với ChatGPT và Gemini, kỹ thuật "game feel" lấy từ các bài nói
-"Juice it or lose it", "The art of screenshake"): nền tối như phòng thí nghiệm AI, vật thể phát sáng,
-mỗi màu một nghĩa:
+Phong cách "Neural Arcade" (kỹ thuật "game feel" học từ các bài nói "Juice it or lose it" và
+"The art of screenshake"): nền tối như phòng thí nghiệm AI, vật thể phát sáng, mỗi màu một nghĩa:
     cyan  = người điều khiển / dữ liệu     tím  = AI điều khiển
     vàng  = người chơi code, vạch đích     đỏ   = nguy hiểm
 
