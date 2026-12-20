@@ -8,3 +8,7 @@ results/
 # File tạm của công cụ kiểm tra chất lượng / độ phủ test
 .coverage
 .ruff_cache/
+# Dữ liệu làm mẫu (sinh lại được bằng src.runner.make_demos, hoặc do người chơi ghi qua webcam)
+data/
+# Kết quả chạy thử nhanh (python -m src.runner.experiment --quick)
+reports/thu_nhanh/

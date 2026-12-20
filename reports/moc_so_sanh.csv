@@ -1,0 +1,5 @@
+nguoi_choi,thuong_qua_man,thuong_qua_tung_vat_can,thuong_cham_gai,thuong_roi_ho,thuong_het_gio,la_qua_man,la_qua_tung_vat_can,la_cham_gai,la_roi_ho,la_het_gio,do_chinh_xac_kiem_dinh
+code_chuan,1.0,1.0,0,0,0,1.0,1.0,0,0,0,
+code_hoi_lech,1.0,1.0,0,0,0,0.86,0.9879101899827288,11,3,0,
+code_giong_nguoi,0.98,0.9980392156862745,2,0,0,0.48,0.9441460794844253,41,11,0,
+luon_chay,0.0,0.0,61,39,0,0.0,0.0,57,43,0,0.9800537412153782
