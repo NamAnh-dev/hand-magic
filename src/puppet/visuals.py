@@ -1,14 +1,15 @@
 """Phần nhìn của robot rối: robot giáp đỏ, dây phát sáng, đá rơi, cờ đích, bảng trạng thái (HUD).
 
+Khi chơi bằng tay, ảnh webcam trải kín màn hình làm nền và 5 sợi dây đi ra từ chính 5 đầu ngón tay của bạn
+(giống video "múa rối bằng ngón tay" của poetengineer__). Chơi bằng chuột / code thì nền là thành phố đêm.
+
 Nguyên tắc giống phần 1: file này CHỈ VẼ, đọc trạng thái thế giới nhưng không sửa gì, nên đổi đồ hoạ không
 ảnh hưởng tới vật lý và số liệu đo của AI.
 
-Robot: thiết kế riêng, lấy cảm hứng từ phong cách robot giáp đỏ trong phim hoạt hình siêu anh hùng
-(thân tròn chắc, giáp đỏ viền đậm, kính mắt và các khớp phát sáng).
-Mọi thứ vẽ bằng code, không dùng ảnh tải về.
+Robot: hình vẽ 6 bộ phận (src/puppet/art/) ghép vào khung vật lý, xem robot_art.py.
 
-Màu mang nghĩa như phần 1: cyan = người điều khiển (dây người), tím = AI, vàng = đích / người chơi code,
-đỏ cam = nguy hiểm (đá rơi).
+Màu dây: cam sáng = người điều khiển (giống video mẫu), cyan = người chơi code, tím = AI.
+Vàng = đích, cam đỏ = nguy hiểm (đá rơi).
 """
 
 import math
@@ -17,6 +18,8 @@ from dataclasses import dataclass, field
 
 import pygame
 
+from src.puppet.controls import camera_view
+from src.puppet.hud import AgentTag, TerminalLog
 from src.puppet.robot import STRING_NAMES
 from src.puppet.robot_art import RobotSprites, place
 from src.puppet.world import (
@@ -41,6 +44,8 @@ CYAN = (53, 214, 232)
 VIOLET = (167, 139, 250)
 GOLD = (245, 196, 81)
 ORANGE = (255, 140, 60)
+AMBER = (255, 166, 60)          # màu dây của người, giống video mẫu
+STRING_CORE = (255, 236, 200)   # lõi sáng của dây
 WHITE = (234, 242, 255)
 MUTED = (120, 140, 175)
 
@@ -55,7 +60,7 @@ MODE_TITLES = {
     "code": ("NGƯỜI CHƠI CODE", "làm mẫu bằng công thức"),
     "ai": ("AI TỰ GIẬT DÂY", "mạng nơ-ron học từ cách bạn giật dây"),
 }
-MODE_COLORS = {"tay": CYAN, "chuot": CYAN, "code": GOLD, "ai": VIOLET}
+MODE_COLORS = {"tay": AMBER, "chuot": AMBER, "code": CYAN, "ai": VIOLET}
 OUTCOME_TEXT = {SUCCESS: "TỚI CỜ!", OUT_OF_LIVES: "HẾT MẠNG", TIMEOUT: "HẾT GIỜ"}
 
 
@@ -102,6 +107,9 @@ class PuppetRenderer:
         self._last_hits = 0
         self._background = self._make_background()
         self.sprites = RobotSprites()
+        self.log = TerminalLog()
+        self.tag = AgentTag()
+        self._seen = {}                             # trạng thái lần trước, để biết khi nào ghi log
 
     # ------------------------------------------------------------------
     # Vẽ sẵn (làm một lần)
@@ -186,8 +194,11 @@ class PuppetRenderer:
 
     def draw(self, world: PuppetWorld, view: ViewInfo) -> None:
         self.frame += 1
-        self._watch_events(world)
-        self.surface.blit(self._background, (0, 0))
+        self._watch_events(world, view)
+        if view.mode == "tay":
+            self._draw_camera_background(view)
+        else:
+            self.surface.blit(self._background, (0, 0))
         self._draw_flag()
         self._draw_rock_warnings(world)
         self._draw_rocks(world)
@@ -202,8 +213,6 @@ class PuppetRenderer:
             self.surface.blit(shade, (0, 0))
             self.flash -= 1
         self._draw_hud(world, view)
-        if view.mode == "tay":
-            self._draw_webcam(view)
         if view.countdown is not None:
             self._draw_countdown(view.countdown, world)
         if world.outcome is not None:
@@ -213,11 +222,18 @@ class PuppetRenderer:
             self.result_frames = 0
         self.shake *= 0.85
 
-    def _watch_events(self, world: PuppetWorld) -> None:
+    def _watch_events(self, world: PuppetWorld, view: ViewInfo) -> None:
+        """So với khung trước để bật hiệu ứng (rung, loé, tia lửa) và ghi dòng log khi có chuyện mới."""
+        seen, log, frame = self._seen, self.log, self.frame
         if id(world) != self._world_id:              # lượt mới: xoá hiệu ứng cũ
             self._world_id, self._last_hits = id(world), 0
             self.sparks.clear()
             self.shake, self.flash = 0.0, 0
+            seen.clear()
+            log.clear()
+            log.add(f"[ok] agent R0B0T-R01 online · lượt {world.seed}", WHITE, frame)
+            assist = "BẬT" if world.robot.assist > 0 else "TẮT"
+            log.add(f"[ok] 5 dây sẵn sàng · tự giữ thăng bằng {assist}", MUTED, frame)
         if world.hits > self._last_hits:             # vừa bị đá trúng
             self._last_hits = world.hits
             self.shake, self.flash = 9.0, 8
@@ -225,8 +241,58 @@ class PuppetRenderer:
             for _ in range(26):
                 angle, speed = random.uniform(0, 2 * math.pi), random.uniform(2, 7)
                 self.sparks.append([head[0], head[1], math.cos(angle) * speed, math.sin(angle) * speed, 0])
+            log.add(f"[!!] trúng đá · còn {world.lives}/{MAX_LIVES} mạng", ARMOR_LIGHT, frame)
+
+        if view.mode == "tay" and seen.get("hand") != view.hand_seen:
+            seen["hand"] = view.hand_seen
+            if view.hand_seen:
+                log.add("[ok] hand tracked · 21 điểm / bàn tay", CYAN, frame)
+            else:
+                log.add("[..] chờ thấy tay trước webcam", ORANGE, frame)
+        if world.rigged_step is not None and seen.get("rig") != world.rigged_step:
+            seen["rig"] = world.rigged_step
+            log.add("[ok] buộc dây vào 5 đầu ngón tay", AMBER, frame)
+        warned = sum(1 for rock in world.rocks if rock.body is None)
+        if warned > seen.get("warned", 0):
+            newest = max((r for r in world.rocks if r.body is None), key=lambda r: r.fall_step)
+            log.add(f"[!] đá sắp rơi · x = {int(newest.x)}", ORANGE, frame)
+        seen["warned"] = warned
+        status, color = self._agent_status(world)              # chỉ ghi khi trạng thái giữ được 0,4 giây
+        if status != seen.get("candidate"):
+            seen["candidate"], seen["since"] = status, frame
+        if seen.get("status") != status and frame - seen["since"] >= 12:
+            seen["status"] = status
+            log.add(f"status: {status.lower()}", color, frame)
+        if view.saved != seen.get("saved", view.saved):
+            log.add(f"[ok] đã lưu demo #{view.saved}", CYAN, frame)
+        seen["saved"] = view.saved
 
     # --- cảnh vật -------------------------------------------------------
+
+    def _draw_camera_background(self, view: ViewInfo) -> None:
+        """Ảnh webcam trải kín màn hình, tối bớt cho robot nổi.
+
+        Cách trải ảnh giống hệt controls.fingertips_on_screen, nên dây đi ra đúng chỗ đầu ngón tay trong ảnh.
+        """
+        self.surface.fill(NIGHT)
+        if view.camera_frame is not None:
+            frame = view.camera_frame
+            height, width = frame.shape[:2]
+            image = pygame.image.frombuffer(frame.tobytes(), (width, height), "RGB")
+            view_w, view_h, left, top = camera_view()
+            self.surface.blit(pygame.transform.scale(image, (view_w, view_h)), (left, top))
+        shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        shade.fill((6, 8, 20, 120))                                   # tối và hơi xanh như phòng thí nghiệm
+        self.surface.blit(shade, (0, 0))
+        floor = pygame.Surface((WIDTH, HEIGHT - GROUND_Y), pygame.SRCALPHA)
+        floor.fill((*DEEP, 200))
+        for k in range(-12, 13):                                       # sàn lưới phối cảnh
+            pygame.draw.line(floor, (*GRID, 255), (WIDTH / 2 + k * 40, 0), (WIDTH / 2 + k * 160, HEIGHT), 1)
+        self.surface.blit(floor, (0, GROUND_Y))
+        pygame.draw.line(self.surface, CYAN, (0, GROUND_Y), (WIDTH, GROUND_Y), 2)
+        if not view.hand_seen:
+            self.text("Giơ bàn tay phải trước webcam, lòng bàn tay hướng vào camera", "bold", AMBER,
+                      (WIDTH // 2, 150), "midtop")
 
     def _draw_flag(self) -> None:
         base = self.to_screen((FLAG_X, 0))
@@ -271,41 +337,45 @@ class PuppetRenderer:
         return MODE_COLORS.get(view.mode, CYAN)
 
     def _draw_controller(self, world: PuppetWorld, view: ViewInfo) -> None:
-        """Thanh điều khiển: 5 điểm (5 đầu ngón tay) nối thành một thanh phát sáng, có tay cầm ở giữa."""
+        """5 điểm điều khiển. Chơi bằng tay: chỉ là 5 chấm sáng ở đầu ngón tay thật.
+
+        Chuột / code: thêm thanh phát sáng nối 5 điểm, có tay cầm ở giữa (như thanh điều khiển con rối).
+        """
         color = self._string_color(view)
         points = [self.to_screen(b.position) for b in world.robot.controls]
-        layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        pygame.draw.lines(layer, (*color, 60), False, points, 9)
-        pygame.draw.lines(layer, (*color, 170), False, points, 3)
-        handle_top = (points[2][0], min(p[1] for p in points) - 34)
-        pygame.draw.line(layer, (*color, 140), points[2], handle_top, 4)
-        self.surface.blit(layer, (0, 0))
-        self.add_glow(color, 22, handle_top)
+        if view.mode != "tay":
+            layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            pygame.draw.lines(layer, (*color, 60), False, points, 9)
+            pygame.draw.lines(layer, (*color, 170), False, points, 3)
+            handle_top = (points[2][0], min(p[1] for p in points) - 34)
+            pygame.draw.line(layer, (*color, 140), points[2], handle_top, 4)
+            self.surface.blit(layer, (0, 0))
+            self.add_glow(color, 22, handle_top)
         for point in points:
-            self.add_glow(color, 16, point)
-            pygame.draw.circle(self.surface, WHITE, point, 4)
+            self.add_glow(color, 18, point)
+            pygame.draw.circle(self.surface, WHITE, point, 5)
 
     def _draw_strings(self, world: PuppetWorld, view: ViewInfo) -> None:
-        """Dây căng thì sáng và thẳng, dây chùng thì mờ và võng xuống."""
+        """Dây phát sáng hơi cong như sợi tơ: căng thì gần thẳng và sáng, chùng thì võng xuống và mờ hơn.
+
+        Mỗi dây vẽ 3 lớp (quầng sáng rộng, thân dây, lõi sáng) và một sợi mảnh song song cho giống sợi quang.
+        """
         color = self._string_color(view)
         robot = world.robot
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for i in range(len(STRING_NAMES)):
             start = self.to_screen(robot.controls[i].position)
             end = self.to_screen(robot.anchor_world(i))
+            slack = max(0.0, robot.strings[i].max - robot.string_length(i))
             tight = robot.string_is_tight(i)
-            if tight:
-                pygame.draw.line(layer, (*color, 70), start, end, 7)
-                pygame.draw.line(layer, (*WHITE, 230), start, end, 2)
-            else:                                                     # dây chùng: võng thành đường cong
-                slack = max(0.0, robot.strings[i].max - robot.string_length(i))
-                sag = min(40.0, slack * 0.6)
-                points = []
-                for k in range(13):
-                    t = k / 12
-                    points.append((start[0] + (end[0] - start[0]) * t,
-                                   start[1] + (end[1] - start[1]) * t + sag * 4 * t * (1 - t)))
-                pygame.draw.lines(layer, (*color, 150), False, points, 2)
+            sag = 6.0 + min(50.0, slack * 0.7)
+            curve = bezier(start, end, sag)
+            strength = 1.0 if tight else 0.65
+            pygame.draw.lines(layer, (*color, int(45 * strength)), False, curve, 9)
+            pygame.draw.lines(layer, (*color, int(160 * strength)), False, curve, 3)
+            pygame.draw.lines(layer, (*STRING_CORE, int(230 * strength)), False, curve, 1)
+            twin = [(x + 3, y) for x, y in bezier(start, end, sag * 1.15)]
+            pygame.draw.lines(layer, (*color, int(110 * strength)), False, twin, 1)
         self.surface.blit(layer, (0, 0))
 
     def _draw_string_knots(self, world: PuppetWorld, view: ViewInfo) -> None:
@@ -386,28 +456,27 @@ class PuppetRenderer:
     def _draw_hud(self, world: PuppetWorld, view: ViewInfo) -> None:
         color = MODE_COLORS.get(view.mode, CYAN)
         title, subtitle = MODE_TITLES.get(view.mode, ("", ""))
-        self.text(title, "head", color, (WIDTH // 2, 10), "midtop")
-        self.text(subtitle, "small", MUTED, (WIDTH // 2, 40), "midtop", shadow=False)
-
-        box = pygame.Rect(12, 12, 250, 92)                          # bảng trạng thái agent
-        self.panel(box, ORANGE)
-        self.text("AGENT #01 · ROBOT RỐI", "mono", ORANGE, (box.left + 12, box.top + 8), shadow=False)
-        status, status_color = self._agent_status(world)
-        self.text(f"STATUS: {status}", "mono", status_color, (box.left + 12, box.top + 30), shadow=False)
-        for i in range(MAX_LIVES):                                  # mạng: 3 ô pin
-            cell = pygame.Rect(box.left + 12 + i * 30, box.top + 60, 24, 14)
-            alive = i < world.lives
-            pygame.draw.rect(self.surface, ARMOR if alive else NAVY, cell, border_radius=3)
-            pygame.draw.rect(self.surface, ARMOR_LIGHT if alive else MUTED, cell, width=1, border_radius=3)
-        seconds = world.steps / 30
-        self.text(f"{seconds:4.1f} s".replace(".", ","), "mono", WHITE, (box.right - 12, box.top + 58),
-                  "topright", shadow=False)
+        if view.mode != "tay":                      # chơi bằng tay: để trống phía trên cho bàn tay và dây
+            self.text(title, "head", color, (WIDTH // 2, 10), "midtop")
+            self.text(subtitle, "small", MUTED, (WIDTH // 2, 40), "midtop", shadow=False)
 
         bar = pygame.Rect(WIDTH // 2 - 160, 62, 320, 8)             # thanh tiến độ tới cờ
         pygame.draw.rect(self.surface, NAVY, bar, border_radius=4)
         filled = bar.copy()
         filled.width = int(bar.width * world.progress())
         pygame.draw.rect(self.surface, GOLD, filled, border_radius=4)
+
+        box = pygame.Rect(12, 12, 200, 64)                           # nhiệm vụ: mạng + thời gian
+        self.panel(box, ORANGE)
+        self.text("NHIỆM VỤ: TỚI CỜ, NÉ ĐÁ", "small", ORANGE, (box.left + 10, box.top + 8), shadow=False)
+        for i in range(MAX_LIVES):
+            cell = pygame.Rect(box.left + 10 + i * 28, box.top + 36, 22, 14)
+            alive = i < world.lives
+            pygame.draw.rect(self.surface, ARMOR if alive else NAVY, cell, border_radius=3)
+            pygame.draw.rect(self.surface, ARMOR_LIGHT if alive else MUTED, cell, width=1, border_radius=3)
+        seconds = world.steps / 30
+        self.text(f"{seconds:4.1f} s".replace(".", ","), "mono", WHITE, (box.right - 10, box.top + 33),
+                  "topright", shadow=False)
 
         lines = [f"Tự giữ thăng bằng: {'BẬT' if view.assist > 0 else 'TẮT'}"]
         if view.recording:
@@ -416,28 +485,14 @@ class PuppetRenderer:
             lines.append(f"Phiên này: tới cờ {view.wins}/{view.runs}")
         for i, line in enumerate(lines):
             line_color = ARMOR_LIGHT if line.startswith("●") else MUTED
-            self.text(line, "small", line_color, (14, 112 + i * 18), shadow=False)
+            self.text(line, "small", line_color, (14, 84 + i * 18), shadow=False)
         if view.hint:
             self.text(view.hint, "small", MUTED, (WIDTH // 2, HEIGHT - 8), "midbottom", shadow=False)
 
-    def _draw_webcam(self, view: ViewInfo) -> None:
-        box = pygame.Rect(WIDTH - 222, 12, 210, 176)
-        self.panel(box, CYAN)
-        if view.camera_frame is not None:
-            frame = view.camera_frame
-            height, width = frame.shape[:2]
-            image = pygame.image.frombuffer(frame.tobytes(), (width, height), "RGB")
-            self.surface.blit(pygame.transform.smoothscale(image, (190, 142)), (box.left + 10, box.top + 8))
-        else:
-            self.text("đang mở webcam...", "small", MUTED, (box.centerx, box.top + 70), "center",
-                      shadow=False)
-        if not view.hand_seen:
-            label, label_color = "không thấy tay", ORANGE
-        elif not view.calibrated:
-            label, label_color = "thả lỏng tay rồi bấm K", GOLD
-        else:
-            label, label_color = "đã hiệu chỉnh", CYAN
-        self.text(label, "bold", label_color, (box.centerx, box.bottom - 4), "midbottom", shadow=False)
+        status, status_color = self._agent_status(world)
+        head = self.to_screen(world.robot.parts["dau"].body.position)
+        self.tag.draw(self.surface, head, status, status_color, WIDTH)
+        self.log.draw(self.surface, pygame.Rect(WIDTH - 330, 84, 318, 238), self.frame, "agent --watch")
 
     def _draw_countdown(self, seconds: int, world: PuppetWorld) -> None:
         pulse = 1 + 0.3 * (1 - (self.frame % 30) / 30)
@@ -463,3 +518,15 @@ class PuppetRenderer:
         if scale > 0.05:
             card = pygame.transform.rotozoom(card, 0, scale)
             self.surface.blit(card, card.get_rect(center=(WIDTH // 2, 250)))
+
+
+def bezier(start: tuple, end: tuple, sag: float, pieces: int = 14) -> list[tuple[float, float]]:
+    """Đường cong bậc 2 từ start tới end, võng xuống `sag` pixel ở giữa (điểm điều khiển ở giữa, hạ thấp)."""
+    control = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2 + 2 * sag)
+    points = []
+    for k in range(pieces + 1):
+        t = k / pieces
+        x = (1 - t) ** 2 * start[0] + 2 * (1 - t) * t * control[0] + t ** 2 * end[0]
+        y = (1 - t) ** 2 * start[1] + 2 * (1 - t) * t * control[1] + t ** 2 * end[1]
+        points.append((x, y))
+    return points
