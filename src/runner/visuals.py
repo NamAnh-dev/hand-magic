@@ -85,6 +85,7 @@ class ViewInfo:
     countdown: int | None = None              # số giây còn lại trước khi chạy (3, 2, 1)
     show_window: bool = False                 # vẽ "cửa sổ nhảy an toàn" trước vật cản sắp tới
     title_screen: bool = False
+    caption: str | None = None                # chú thích lớn ở cuối màn hình (dùng khi quay GIF so sánh)
 
 
 # ---------------------------------------------------------------------------
@@ -626,8 +627,11 @@ class Renderer:
             self.text("Nhảy giữa cửa sổ an toàn", "body", WHITE, (WIDTH - 236, 18), shadow=False)
             self.text("(tính bằng công thức vật lý)", "small", MUTED, (WIDTH - 236, 44), shadow=False)
 
-        self.text("R chơi lại · N màn khác · C hiện cửa sổ nhảy · Esc thoát", "small", MUTED,
-                  (WIDTH // 2, HEIGHT - 8), "midbottom")
+        if view.caption:
+            self.text(view.caption, "banner", color, (WIDTH // 2, HEIGHT - 6), "midbottom")
+        else:
+            self.text("R chơi lại · N màn khác · C hiện cửa sổ nhảy · Esc thoát", "small", MUTED,
+                      (WIDTH // 2, HEIGHT - 8), "midbottom")
 
     def _draw_progress(self, world: RunnerWorld, view: ViewInfo) -> None:
         bar = pygame.Rect(WIDTH // 2 - 150, 22, 300, 8)
