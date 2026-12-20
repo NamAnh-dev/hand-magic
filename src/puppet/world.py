@@ -74,7 +74,8 @@ class Rock:
 class PuppetWorld:
     """Một lượt chơi. Dùng: world = PuppetWorld(seed=1); world.step(points); world.observation()."""
 
-    def __init__(self, seed: int = 0, assist: float = 1.0, rocks: bool = True):
+    def __init__(self, seed: int = 0, assist: float = 1.0, rocks: bool = True, free: bool = False):
+        """free = True: chế độ tự do (không đá, không đích, không giới hạn giờ), chỉ để giật dây chơi."""
         self.seed = seed
         self.random = random.Random(seed)
         self.space = pymunk.Space()
@@ -85,7 +86,8 @@ class PuppetWorld:
         self.controls_target = self.robot.rest_controls()
         self.head_rest_y = self.robot.parts["dau"].body.position.y
         self.rigged_step: int | None = None     # bước gần nhất buộc lại dây (để vẽ / ghi log)
-        self.rocks_enabled = rocks
+        self.free = free
+        self.rocks_enabled = rocks and not free
         self.rocks: list[Rock] = []
         self.next_rock_step = ROCK_FIRST
         self.steps = 0
@@ -192,6 +194,8 @@ class PuppetWorld:
                 self.last_hit_step = self.steps
 
     def _check_end(self) -> None:
+        if self.free:
+            return
         if self.robot.parts["than"].body.position.x >= FLAG_X:
             self.outcome = SUCCESS
         elif self.lives <= 0:

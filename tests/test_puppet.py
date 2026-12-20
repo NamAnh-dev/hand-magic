@@ -293,3 +293,11 @@ def test_robot_art_files_exist_and_joint_marks_make_sense():
         assert (ART_DIR / art.file).exists()
         assert 0 <= art.top < art.bottom <= 1
         assert art.length > 0
+
+
+def test_free_mode_never_ends_and_has_no_rocks():
+    world = PuppetWorld(seed=1, free=True)
+    rest = world.robot.rest_controls()
+    run(world, [(x + 800, y) for x, y in rest], 60 * 30)     # 60 giây, kéo robot qua cả chỗ cờ
+    assert world.outcome is None
+    assert world.rocks == []

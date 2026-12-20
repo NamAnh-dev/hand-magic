@@ -199,7 +199,8 @@ class PuppetRenderer:
             self._draw_camera_background(view)
         else:
             self.surface.blit(self._background, (0, 0))
-        self._draw_flag()
+        if not world.free:
+            self._draw_flag()
         self._draw_rock_warnings(world)
         self._draw_rocks(world)
         self._draw_controller(world, view)

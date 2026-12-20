@@ -5,6 +5,7 @@ Chạy (từ thư mục hand-magic):
     python -m src.puppet.game --control tay            # chơi bằng 5 ngón tay qua webcam
     python -m src.puppet.game --control tay --record data/puppet/tay_01   # vừa chơi vừa ghi demo
     python -m src.puppet.game --control code           # xem người chơi bằng code
+    python -m src.puppet.game --control tay --tu-do    # chế độ tự do: chỉ giật dây cho robot cử động
     python -m src.puppet.game --assist 0               # tắt "tự giữ thăng bằng" (rối mềm như rối thật)
 
 Chuột + phím: chuột là thanh điều khiển (đưa lên cao thì robot bay lên), giữ A S D F G để kéo
@@ -114,8 +115,9 @@ def make_control(args):
 # Vòng lặp game
 # ---------------------------------------------------------------------------
 
-def new_round(seed: int, assist: float, control, rocks: bool) -> tuple[PuppetWorld, PuppetEpisode]:
-    world = PuppetWorld(seed=seed, assist=assist, rocks=rocks)
+def new_round(seed: int, assist: float, control, rocks: bool,
+              free: bool = False) -> tuple[PuppetWorld, PuppetEpisode]:
+    world = PuppetWorld(seed=seed, assist=assist, rocks=rocks, free=free)
     control.reset(world)
     return world, PuppetEpisode(seed=seed, source=control.source, assist=assist)
 
@@ -128,6 +130,8 @@ def main():
     parser.add_argument("--seed", type=int, default=1, help="lượt đầu tiên (mỗi lượt sau +1)")
     parser.add_argument("--camera", type=int, default=0, help="số thứ tự webcam")
     parser.add_argument("--no-rocks", action="store_true", help="tắt đá rơi (để tập giật dây)")
+    parser.add_argument("--tu-do", action="store_true",
+                        help="chế độ tự do: không đá, không đích, không giới hạn giờ, chỉ giật dây chơi")
     args = parser.parse_args()
 
     pygame.init()
@@ -140,7 +144,7 @@ def main():
     view = ViewInfo(mode=args.control, assist=args.assist, recording=bool(args.record),
                     hint=HINTS[args.control])
     seed, assist = args.seed, args.assist
-    world, episode = new_round(seed, assist, control, not args.no_rocks)
+    world, episode = new_round(seed, assist, control, not args.no_rocks, args.tu_do)
     countdown = COUNTDOWN_FRAMES
     running = True
     while running:
@@ -149,7 +153,7 @@ def main():
                 running = False
             elif event.type == pygame.KEYDOWN and event.key in (pygame.K_r, pygame.K_n):
                 seed += 1 if event.key == pygame.K_n else 0
-                world, episode = new_round(seed, assist, control, not args.no_rocks)
+                world, episode = new_round(seed, assist, control, not args.no_rocks, args.tu_do)
                 countdown = COUNTDOWN_FRAMES
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_b:
                 assist = 0.0 if assist > 0 else 1.0
