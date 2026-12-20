@@ -20,10 +20,11 @@ import numpy as np
 import pandas as pd
 import torch
 
-from src.runner.demo_player import ScriptedPlayer
+from src.runner.demo_player import ScriptedPlayer, jump_window
 from src.runner.episodes import Episode, play_episode
 from src.runner.level import make_level
 from src.runner.policy import (
+    PolicyPlayer,
     accuracy,
     dagger_round,
     episodes_to_arrays,
@@ -31,7 +32,7 @@ from src.runner.policy import (
     save_policy,
     train_policy,
 )
-from src.runner.world import FELL, HIT_SPIKE, RUN, SUCCESS, TIMEOUT
+from src.runner.world import FELL, HIT_SPIKE, JUMP, RUN, SUCCESS, TIMEOUT
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS_DIR = ROOT / "reports"
@@ -226,6 +227,57 @@ def experiment_new_obstacles(n_test: int, updates: int, train_seeds: list[int]) 
     return pd.DataFrame(rows)
 
 
+class JumpTimer:
+    """Bọc một người chơi: mỗi lần bật nhảy từ mặt đất, ghi lại nhảy sớm / đúng / muộn
+    so với cửa sổ an toàn.
+    """
+
+    def __init__(self, player):
+        self.player = player
+        self.timing: list[str] = []
+
+    def act(self, world) -> int:
+        action = self.player.act(world)
+        upcoming = world.upcoming_obstacles(1)
+        if action == JUMP and world.on_ground() and upcoming:
+            latest, earliest = jump_window(upcoming[0])
+            distance = upcoming[0].x - world.front
+            if distance > earliest:
+                self.timing.append("som")
+            elif distance < latest:
+                self.timing.append("muon")
+            else:
+                self.timing.append("dung")
+        return action
+
+
+def experiment_jump_timing(n_test: int, updates: int, train_seeds: list[int]) -> pd.DataFrame:
+    """AI thua vì nhảy sớm hay nhảy muộn?
+
+    Đếm mọi lần bật nhảy trên màn đo (n_test màn thường + n_test màn lạ).
+    """
+    setups = [("chuan", False), ("hoi_lech", False), ("giong_nguoi", False), ("giong_nguoi", True)]
+    rows = []
+    for style, sample in setups:
+        demos, _ = make_demos(style, 50)
+        x, y = episodes_to_arrays(demos)
+        for seed in train_seeds:
+            model = train_policy(x, y, updates=updates, seed=seed)
+            for kind in ("thuong", "la"):
+                timers = [JumpTimer(PolicyPlayer(model, sample, level_seed))
+                          for level_seed in range(TEST_SEED, TEST_SEED + n_test)]
+                for timer, level_seed in zip(timers, range(TEST_SEED, TEST_SEED + n_test), strict=True):
+                    play_episode(timer, level_seed, kind, source="ai")
+                timing = [label for timer in timers for label in timer.timing]
+                row = {"ai_hoc_tu": style, "chon_hanh_dong": "boc_tham" if sample else "argmax",
+                       "seed": seed, "kieu_man": kind, "so_lan_nhay": len(timing)}
+                for label in ("som", "dung", "muon"):
+                    row[f"ti_le_{label}"] = timing.count(label) / len(timing) if timing else 0.0
+                rows.append(row)
+        print(f"  {style:12s} {'boc_tham' if sample else 'argmax'} xong", flush=True)
+    return pd.DataFrame(rows)
+
+
 def compounding_check(models_table: pd.DataFrame, n_test: int) -> pd.DataFrame:
     """Lỗi tích luỹ: nếu qua mỗi vật cản với xác suất p, màn có k vật cản chỉ qua được với xác suất p^k.
 
@@ -243,10 +295,6 @@ def compounding_check(models_table: pd.DataFrame, n_test: int) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Báo cáo
 # ---------------------------------------------------------------------------
-
-def percent(value: float) -> str:
-    return f"{value:.0%}"
-
 
 def demo_count_table(table: pd.DataFrame) -> pd.DataFrame:
     """Gộp các seed: trung bình (thấp nhất – cao nhất) của % qua màn."""
@@ -292,6 +340,12 @@ def write_report(results: dict[str, pd.DataFrame], settings: dict, folder: Path)
         results["dagger"].groupby(["cach", "vong"])[["so_buoc", "thuong_qua_man", "la_qua_man"]].mean()
         .reset_index().to_markdown(index=False, floatfmt=".2f"),
         "",
+        "## Thời điểm nhảy so với cửa sổ an toàn (AI học từ 50 lượt mẫu, trung bình các seed)",
+        "",
+        results["thoi_diem_nhay"].groupby(["ai_hoc_tu", "chon_hanh_dong", "kieu_man"], sort=False)[
+            ["so_lan_nhay", "ti_le_som", "ti_le_dung", "ti_le_muon"]]
+        .mean().reset_index().to_markdown(index=False, floatfmt=".3f"),
+        "",
         "## Màn lạ: đổi từng yếu tố một (% qua màn, trung bình các seed)",
         "",
         results["vat_can_moi"].groupby("nguoi_choi", sort=False)[
@@ -330,17 +384,19 @@ def main():
 
     start = time.time()
     styles = list(DEMO_STYLES)
-    print("1/5 Mốc so sánh")
+    print("1/6 Mốc so sánh")
     baselines = experiment_baselines(settings["n_test"], styles)
-    print("2/5 Số lượt làm mẫu")
+    print("2/6 Số lượt làm mẫu")
     demo_count = experiment_demo_count(settings["n_demos"], settings["train_seeds"], settings["n_test"],
                                        settings["updates"], styles)
-    print("3/5 DAgger")
+    print("3/6 DAgger")
     dagger = experiment_dagger(10, settings["dagger_rounds"], settings["dagger_per_round"],
                                settings["train_seeds"], settings["n_test"], settings["updates"])
-    print("4/5 Màn lạ: đổi từng yếu tố")
+    print("4/6 Màn lạ: đổi từng yếu tố")
     new_obstacles = experiment_new_obstacles(settings["n_test"], settings["updates"], settings["train_seeds"])
-    print("5/5 Lưu model để xem AI chơi")
+    print("5/6 Thời điểm nhảy")
+    jump_timing = experiment_jump_timing(settings["n_test"], settings["updates"], settings["train_seeds"])
+    print("6/6 Lưu model để xem AI chơi")
     if not args.quick:
         save_demo_models(settings["updates"])
 
@@ -350,6 +406,7 @@ def main():
         "loi_tich_luy": compounding_check(demo_count, settings["n_test"]),
         "dagger": dagger,
         "vat_can_moi": new_obstacles,
+        "thoi_diem_nhay": jump_timing,
     }
     path = write_report(results, settings, folder)
     print(f"Xong sau {(time.time() - start) / 60:.1f} phút. Báo cáo: {path}")

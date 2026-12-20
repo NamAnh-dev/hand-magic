@@ -11,14 +11,17 @@ from src.runner.demo_player import ScriptedPlayer
 from src.runner.episodes import count_episodes, load_episodes, play_episode, save_episode
 from src.runner.experiment import (
     AlwaysRun,
+    JumpTimer,
     compounding_check,
     experiment_dagger,
     experiment_demo_count,
+    experiment_jump_timing,
     experiment_new_obstacles,
     make_demos,
     summarize,
     write_report,
 )
+from src.runner.level import Level, Obstacle
 from src.runner.policy import (
     PolicyPlayer,
     accuracy,
@@ -29,7 +32,7 @@ from src.runner.policy import (
     save_policy,
     train_policy,
 )
-from src.runner.world import FELL, HIT_SPIKE, JUMP, OBS_NAMES, RUN, SUCCESS
+from src.runner.world import FELL, HIT_SPIKE, JUMP, OBS_NAMES, RUN, SUCCESS, RunnerWorld
 
 
 @pytest.fixture(scope="module")
@@ -145,6 +148,29 @@ def test_dagger_round_labels_states_the_ai_visits(trained_model):
 # Thí nghiệm thu nhỏ (chỉ kiểm tra chạy đúng, không kiểm tra số)
 # ---------------------------------------------------------------------------
 
+def test_jump_timer_says_clean_scripted_player_jumps_inside_the_window():
+    timer = JumpTimer(ScriptedPlayer(timing_noise=0.0))
+    play_episode(timer, level_seed=4)
+    assert timer.timing and set(timer.timing) == {"dung"}
+
+
+def test_jump_timer_flags_a_late_jump():
+    class LateJumper:
+        """Chỉ nhảy khi còn cách gai dưới 10 pixel (cửa sổ an toàn với gai cao 40 bắt đầu từ ~16 pixel)."""
+
+        def act(self, world):
+            obstacle = world.upcoming_obstacles(1)[0]
+            return JUMP if obstacle.x - world.front < 10 else RUN
+
+    spike = Obstacle("spike", 300, 30, 40)
+    world = RunnerWorld(Level(seed=0, kind="test", obstacles=(spike,), finish_x=500))
+    timer = JumpTimer(LateJumper())
+    while not world.step(timer.act(world)).done:
+        pass
+    assert timer.timing == ["muon"]
+    assert world.outcome == HIT_SPIKE
+
+
 def test_summarize_counts_outcomes():
     episodes = [play_episode(ScriptedPlayer(), 1), play_episode(AlwaysRun(), 2)]
     summary = summarize(episodes)
@@ -163,7 +189,8 @@ def test_tiny_experiment_writes_a_report(tmp_path):
     assert {"gai_cao_qua_man", "ho_rong_qua_man", "sat_nhau_qua_man"} <= set(new_obstacles.columns)
     results = {"moc_so_sanh": baselines, "so_luot_mau": demo_count,
                "loi_tich_luy": compounding_check(demo_count, 2), "dagger": dagger,
-               "vat_can_moi": new_obstacles}
+               "vat_can_moi": new_obstacles,
+               "thoi_diem_nhay": experiment_jump_timing(n_test=1, updates=20, train_seeds=[0])}
     path = write_report(results, {"thu": True}, tmp_path)
     assert path.exists()
     assert (tmp_path / "so_luot_mau.csv").exists()
