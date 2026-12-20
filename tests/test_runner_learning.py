@@ -14,6 +14,7 @@ from src.runner.experiment import (
     compounding_check,
     experiment_dagger,
     experiment_demo_count,
+    experiment_new_obstacles,
     make_demos,
     summarize,
     write_report,
@@ -158,8 +159,11 @@ def test_tiny_experiment_writes_a_report(tmp_path):
     dagger = experiment_dagger(1, rounds=1, per_round=1, train_seeds=[0], n_test=2, updates=20)
     assert set(dagger["cach"]) == {"dagger", "them_mau"}
     baselines = demo_count.head(1)[["thuong_qua_man", "la_qua_man"]]
+    new_obstacles = experiment_new_obstacles(n_test=1, updates=20, train_seeds=[0])
+    assert {"gai_cao_qua_man", "ho_rong_qua_man", "sat_nhau_qua_man"} <= set(new_obstacles.columns)
     results = {"moc_so_sanh": baselines, "so_luot_mau": demo_count,
-               "loi_tich_luy": compounding_check(demo_count, 2), "dagger": dagger}
+               "loi_tich_luy": compounding_check(demo_count, 2), "dagger": dagger,
+               "vat_can_moi": new_obstacles}
     path = write_report(results, {"thu": True}, tmp_path)
     assert path.exists()
     assert (tmp_path / "so_luot_mau.csv").exists()

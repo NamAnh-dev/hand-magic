@@ -20,7 +20,7 @@ import pygame
 from src.runner.controls import action_from_gesture, action_from_keys
 from src.runner.demo_player import ScriptedPlayer
 from src.runner.episodes import Episode, finish_episode, save_episode
-from src.runner.level import make_level
+from src.runner.level import LEVEL_KINDS, make_level
 from src.runner.world import (
     FELL,
     FPS,
@@ -189,7 +189,7 @@ def main():
     parser.add_argument("--control", default="ban_phim", choices=["ban_phim", "tay", "code", "ai"])
     parser.add_argument("--model", default="models/ai_chuan_50.pt", help="file model khi --control ai")
     parser.add_argument("--record", default=None, help="thư mục lưu các lượt chơi, ví dụ data/demos/tay_01")
-    parser.add_argument("--kind", default="thuong", choices=["thuong", "la"], help="kiểu màn")
+    parser.add_argument("--kind", default="thuong", choices=list(LEVEL_KINDS), help="kiểu màn")
     parser.add_argument("--seed", type=int, default=1, help="màn đầu tiên (mỗi màn sau +1)")
     parser.add_argument("--camera", type=int, default=0, help="số thứ tự webcam")
     args = parser.parse_args()

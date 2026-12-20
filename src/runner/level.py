@@ -3,9 +3,11 @@
 File này không dùng thư viện vật lý, chỉ sinh số ngẫu nhiên theo `seed`.
 Cùng seed thì luôn ra cùng một màn, nhờ vậy thí nghiệm lặp lại được.
 
-Có hai kiểu màn:
-    "thuong" : vật cản giống lúc làm mẫu (dùng để train và để đo)
-    "la"     : vật cản cao hơn, hố rộng hơn, đặt sát nhau hơn: AI chưa từng thấy lúc học
+Các kiểu màn:
+    "thuong"   : vật cản giống lúc làm mẫu (dùng để train và để đo)
+    "la"       : gai cao và rộng hơn, hố rộng hơn, đặt sát nhau hơn (phần lớn nằm ngoài khoảng lúc học)
+    "gai_cao", "ho_rong", "sat_nhau": như "thuong" nhưng chỉ đổi MỘT yếu tố của "la",
+                 để biết AI thua ở màn lạ là vì yếu tố nào
 """
 
 import random
@@ -31,6 +33,10 @@ LEVEL_KINDS = {
         "gap": (130, 200),
     },
 }
+# Mỗi kiểu dưới đây = màn "thuong", chỉ thay một yếu tố bằng giá trị của màn "la"
+LEVEL_KINDS["gai_cao"] = {**LEVEL_KINDS["thuong"], "spike_height": (50, 65), "spike_width": (40, 55)}
+LEVEL_KINDS["ho_rong"] = {**LEVEL_KINDS["thuong"], "pit_width": (100, 125)}
+LEVEL_KINDS["sat_nhau"] = {**LEVEL_KINDS["thuong"], "gap": (130, 200)}
 
 
 @dataclass(frozen=True)

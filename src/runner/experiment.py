@@ -102,14 +102,19 @@ def summarize(episodes: list[Episode]) -> dict:
     }
 
 
-def evaluate_both(play_levels, n_test: int) -> dict:
-    """Chơi n màn đo chưa thấy bao giờ, cả màn thường lẫn màn lạ. Gộp vào một dict có tiền tố."""
+def evaluate_kinds(play_levels, n_test: int, kinds: tuple[str, ...]) -> dict:
+    """Chơi n màn đo chưa thấy bao giờ của từng kiểu màn. Gộp vào một dict, tên cột có tiền tố là kiểu màn."""
     seeds = list(range(TEST_SEED, TEST_SEED + n_test))
     row = {}
-    for kind in ("thuong", "la"):
+    for kind in kinds:
         for key, value in summarize(play_levels(seeds, kind)).items():
             row[f"{kind}_{key}"] = value
     return row
+
+
+def evaluate_both(play_levels, n_test: int) -> dict:
+    """Đo trên màn thường và màn lạ."""
+    return evaluate_kinds(play_levels, n_test, ("thuong", "la"))
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +198,34 @@ def experiment_dagger(start_demos: int, rounds: int, per_round: int, train_seeds
     return pd.DataFrame(rows)
 
 
+def experiment_new_obstacles(n_test: int, updates: int, train_seeds: list[int]) -> pd.DataFrame:
+    """Màn lạ đổi 3 yếu tố cùng lúc. Ở đây đổi từng yếu tố một để biết AI thua vì yếu tố nào.
+
+    Đo người chơi code (để chắc màn vẫn qua được) và vài AI tiêu biểu, đều học từ 50 lượt mẫu.
+    """
+    kinds = ("thuong", "gai_cao", "ho_rong", "sat_nhau", "la")
+    rows = []
+    for style in DEMO_STYLES:
+        row = {"nguoi_choi": f"code_{style}", "seed": 0}
+        row.update(evaluate_kinds(code_player(lambda s, st=style: ScriptedPlayer(DEMO_STYLES[st], seed=s)),
+                                  n_test, kinds))
+        rows.append(row)
+    setups = [("chuan", 5, False), ("chuan", 50, False), ("hoi_lech", 50, False),
+              ("giong_nguoi", 50, False), ("giong_nguoi", 50, True)]
+    for style, n, sample in setups:
+        demos, _ = make_demos(style, n)
+        x, y = episodes_to_arrays(demos)
+        for seed in train_seeds:
+            model = train_policy(x, y, updates=updates, seed=seed)
+            name = f"ai_{style}_{n}" + ("_boc_tham" if sample else "")
+            row = {"nguoi_choi": name, "seed": seed}
+            row.update(evaluate_kinds(ai_player(model, sample, seed), n_test, kinds))
+            rows.append(row)
+            print(f"  {name:28s} seed={seed} " + " ".join(f"{k}={row[f'{k}_qua_man']:.0%}" for k in kinds),
+                  flush=True)
+    return pd.DataFrame(rows)
+
+
 def compounding_check(models_table: pd.DataFrame, n_test: int) -> pd.DataFrame:
     """Lỗi tích luỹ: nếu qua mỗi vật cản với xác suất p, màn có k vật cản chỉ qua được với xác suất p^k.
 
@@ -256,8 +289,14 @@ def write_report(results: dict[str, pd.DataFrame], settings: dict, folder: Path)
         "",
         "## DAgger so với thêm lượt mẫu (bắt đầu từ dữ liệu 'giống người')",
         "",
-        results["dagger"].groupby(["cach", "vong"])[["thuong_qua_man", "la_qua_man"]].mean()
+        results["dagger"].groupby(["cach", "vong"])[["so_buoc", "thuong_qua_man", "la_qua_man"]].mean()
         .reset_index().to_markdown(index=False, floatfmt=".2f"),
+        "",
+        "## Màn lạ: đổi từng yếu tố một (% qua màn, trung bình các seed)",
+        "",
+        results["vat_can_moi"].groupby("nguoi_choi", sort=False)[
+            [c for c in results["vat_can_moi"].columns if c.endswith("_qua_man")]]
+        .mean().reset_index().to_markdown(index=False, floatfmt=".2f"),
         "",
     ]
     path = folder / "ket_qua.md"
@@ -291,15 +330,17 @@ def main():
 
     start = time.time()
     styles = list(DEMO_STYLES)
-    print("1/4 Mốc so sánh")
+    print("1/5 Mốc so sánh")
     baselines = experiment_baselines(settings["n_test"], styles)
-    print("2/4 Số lượt làm mẫu")
+    print("2/5 Số lượt làm mẫu")
     demo_count = experiment_demo_count(settings["n_demos"], settings["train_seeds"], settings["n_test"],
                                        settings["updates"], styles)
-    print("3/4 DAgger")
+    print("3/5 DAgger")
     dagger = experiment_dagger(10, settings["dagger_rounds"], settings["dagger_per_round"],
                                settings["train_seeds"], settings["n_test"], settings["updates"])
-    print("4/4 Lưu model để xem AI chơi")
+    print("4/5 Màn lạ: đổi từng yếu tố")
+    new_obstacles = experiment_new_obstacles(settings["n_test"], settings["updates"], settings["train_seeds"])
+    print("5/5 Lưu model để xem AI chơi")
     if not args.quick:
         save_demo_models(settings["updates"])
 
@@ -308,6 +349,7 @@ def main():
         "so_luot_mau": demo_count,
         "loi_tich_luy": compounding_check(demo_count, settings["n_test"]),
         "dagger": dagger,
+        "vat_can_moi": new_obstacles,
     }
     path = write_report(results, settings, folder)
     print(f"Xong sau {(time.time() - start) / 60:.1f} phút. Báo cáo: {path}")
