@@ -16,6 +16,11 @@ character; rendering went from ~32 to a steady 60 fps after moving hand tracking
 1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
 (30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
 
+| Phần | Chứng minh điều gì | Ở đâu |
+| --- | --- | --- |
+| **A. Dạy AI bằng tay** (ML) | Thu dữ liệu làm mẫu, behavior cloning, DAgger, đánh giá trên màn chưa thấy với 3 seed | Mục "Kết quả" ngay dưới, `src/runner/` |
+| **B. Robot rối dây 3D** (web thời gian thực, **chưa có phần AI**) | Nhận tay MediaPipe trong Web Worker, giật dây nhân vật 3D, đo hiệu năng trước / sau | Mục "Phần 2", `web/` |
+
 ![AI tự chơi: nhân vật tím đang nhảy, khung bên phải là xác suất thật của mạng nơ-ron cho từng hành động](reports/anh_game.png)
 
 ## Kết quả
@@ -26,6 +31,10 @@ lúc nhảy muộn, AI học được "trung bình" của họ và nhảy muộn
 ![Hai AI chơi cùng một màn: trên học từ người làm mẫu nhất quán và qua màn, dưới học từ người làm mẫu lúc sớm lúc muộn và chạm gai](reports/so_sanh.gif)
 
 Mỗi AI được đo trên 100 màn "thường" và 100 màn "lạ" chưa thấy bao giờ, 3 lần train với seed khác nhau.
+**Màn thường:** cùng bộ sinh màn với lúc làm mẫu nhưng seed khác hẳn (seed 5000+, màn làm mẫu là 1000+), tức bố cục
+vật cản mới nhưng kích thước trong cùng khoảng. **Màn lạ:** kích thước nằm phần lớn **ngoài** khoảng lúc học (gai cao
+50–65 so với 20–55 pixel, hố rộng 100–125 so với 50–110, vật cản sát nhau hơn), để đo tổng quát hoá ra ngoài phân
+phối chứ không chỉ "nhớ quy luật sinh màn" (`src/runner/level.py`).
 Số trong ngoặc là thấp nhất – cao nhất qua 3 lần.
 
 | Người làm mẫu (bằng code) | Tự họ qua màn (thường / lạ) | AI học từ 1 lượt | 5 lượt | 10 lượt | 30 lượt | 50 lượt |
