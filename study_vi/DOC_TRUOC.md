@@ -190,8 +190,9 @@ Trong bài giảng CS 285 (Sergey Levine), hiện tượng này thuộc nhóm "h
 cùng một tình huống, người làm mẫu có nhiều cách làm đều đúng, nhưng model chỉ chọn một đáp án thì sẽ ra một
 "trung bình" không giống cách nào. Cách sửa được nhắc tới:
 
-- **Bốc thăm theo xác suất** thay vì argmax: AI nhảy lúc sớm lúc muộn giống người làm mẫu. Đỡ hơn, nhưng thừa
-  hưởng luôn tỉ lệ hỏng của người làm mẫu.
+- **Bốc thăm theo xác suất** thay vì argmax: AI nhảy lúc sớm lúc muộn giống người làm mẫu. Trên lý thuyết sẽ hỏng
+  ngang người làm mẫu; trong thí nghiệm thì ổn định hơn argmax nhưng trung bình không tốt hơn và kém xa người làm mẫu
+  (khoảng 53% so với 98%), vì mạng ước lượng xác suất nhảy ở hai mép cửa sổ chưa chuẩn nên có cả nhảy sớm lẫn muộn.
 - **Action chunking** (ACT, model LeRobot hay dùng): dự đoán cả chuỗi hành động sắp tới một lần, nên "nhảy ở
   bước nào" được quyết định một lần cho cả đoạn, không bị chia nhỏ thành nhiều quyết định độc lập.
 - **Model sinh** (diffusion policy, hỗn hợp Gauss): biểu diễn được nhiều cách làm cùng lúc.
@@ -229,7 +230,29 @@ tình huống AI gặp". Đọc số liệu thật ở mục 17 để biết tr�
 
 ## 17. Số liệu thật và cách đọc
 
-<!-- SO_LIEU -->
+Toàn bộ số nằm trong `reports/ket_qua.md` (sinh lại bằng `python -m src.runner.experiment`). Cách đọc từng bảng:
+
+1. **Mốc so sánh.** Đọc trước tiên: chính người làm mẫu bằng code qua bao nhiêu màn. `chuan` qua 100% cả màn thường
+   lẫn màn lạ, nên màn lạ không phải bất khả thi. `giong_nguoi` qua 98% màn thường nhưng chỉ 48% màn lạ (cửa sổ nhảy hẹp,
+   nhảy ngẫu nhiên dễ trượt). "Luôn chạy" đúng 98,0% số bước mà qua 0% màn: lý do không tin độ chính xác.
+2. **Số lượt làm mẫu.** Ba hàng ứng với ba mức nhất quán của người làm mẫu. Nhìn theo hàng ngang để thấy tác dụng của
+   số lượt mẫu, theo cột dọc để thấy tác dụng của độ nhất quán. Kết luận: độ nhất quán quan trọng hơn hẳn.
+   Chú ý khoảng (thấp nhất – cao nhất): với `giong_nguoi`, cùng 50 lượt mẫu mà 3 lần train cho 24% đến 100%.
+   Khi argmax phải chọn giữa hai hành động có xác suất gần nhau, một thay đổi nhỏ của trọng số đủ đổi hẳn hành vi.
+   Vì vậy chỉ train một lần rồi báo một con số là rất dễ sai.
+3. **Thời điểm nhảy.** Mỗi lần AI bật nhảy, `JumpTimer` so khoảng cách lúc đó với cửa sổ an toàn của vật cản sắp tới.
+   AI học từ `giong_nguoi` bằng argmax: 0% sớm, 8% muộn ở màn thường, 52% muộn ở màn lạ. Không bao giờ sớm, chỉ muộn,
+   đúng như phân tích ở mục 14 (argmax chỉ nhảy khi xác suất nhảy vượt 50%, tức là ở cuối cửa sổ). Bốc thăm thì lệch
+   cả hai phía (5% sớm, 6% muộn ở màn thường), vì nó bắt chước cả những lần nhảy sớm lẫn muộn của người làm mẫu.
+   AI học từ `chuan` nhảy trong cửa sổ 100% số lần.
+4. **Lỗi tích luỹ.** So cột `thuong_qua_man` với `du_doan_p_mu_k`. Hai cột gần nhau nghĩa là các vật cản gần như
+   độc lập: mỗi vật cản là một lần "tung đồng xu" với xác suất trượt khoảng 5%, và 10 lần tung liên tiếp thì khó thoát.
+5. **DAgger.** So từng vòng của `dagger` với `them_mau` (cùng số màn thêm vào). DAgger tới 100% sớm hơn 1–2 vòng với ít
+   bước dữ liệu hơn. Nhưng cả hai cuối cùng đều tới 100%, vì nhãn của người chơi code chuẩn rất nhất quán.
+   Bài học chính ở đây là "nhãn nhất quán", còn "dữ liệu ở đúng tình huống AI gặp" chỉ giúp thêm một chút.
+6. **Màn lạ, đổi từng yếu tố.** AI học từ `giong_nguoi` hỏng nặng nhất khi gai cao hơn (cửa sổ nhảy hẹp lại), trong khi
+   người làm mẫu của nó hỏng nặng nhất khi vật cản sát nhau. AI và người làm mẫu hỏng ở chỗ khác nhau. Đây là ví dụ cho việc
+   AI không học "kỹ năng" của người làm mẫu, mà học một quy tắc khác cho ra hành động giống người làm mẫu trên dữ liệu đã thấy.
 
 ## 18. Bài tập nhỏ
 

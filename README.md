@@ -1,101 +1,204 @@
-# Hand Magic ✨ – điều khiển hạt sáng bằng cử chỉ tay
+# Hand Magic ✨ – dạy AI chơi game bằng cử chỉ tay
 
-> Ứng dụng Python dùng webcam để nhận diện bàn tay (MediaPipe), phân loại 4 cử chỉ
-> và biến chúng thành hiệu ứng hạt sáng. Có chế độ đo độ chính xác trên người thật.
+> Bạn làm mẫu bằng tay (webcam) hoặc bàn phím, mỗi lượt chơi được ghi lại như cách LeRobot ghi dữ liệu robot,
+> rồi một mạng nơ-ron nhỏ học bắt chước và tự chơi những màn nó chưa thấy bao giờ.
+> Bản v1 (hạt sáng điều khiển bằng 4 cử chỉ) vẫn còn nguyên ở cuối trang.
 
-**In English:** A webcam app that tracks hands with MediaPipe, classifies 4 gestures with geometric rules and turns them into particle effects (about 30 ms per frame on the dev machine). It has a measurement mode to evaluate gesture accuracy and latency on real people; that study has not been run yet. Python, 32 tests.
+**In English:** A 2D physics runner (Pygame + pymunk) you can control with hand gestures (MediaPipe) or the keyboard.
+Every run is recorded as an episode in a simplified LeRobot layout, and a small PyTorch policy is trained with
+behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it, while DAgger does. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
+Python, 72 tests, runs on CPU.
 
-**Trạng thái:** bản 0.2. Đã kiểm tra: model MediaPipe tải và chạy được
-(khoảng 30 ms mỗi khung hình trên máy phát triển), 32 test đều qua, `ruff` không báo lỗi.
-Chưa thử với webcam và tay thật, nên chưa có số độ chính xác.
+**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 72 test (71 qua,
+1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
+(30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
 
-| Cử chỉ | Hiệu ứng |
-| --- | --- |
-| ✋ Xoè tay | Phun hạt xanh từ lòng bàn tay |
-| ☝️ Chỉ tay | Vẽ vệt vàng theo đầu ngón trỏ |
-| 🤏 Chụm tay | Hút mọi hạt về chỗ chụm |
-| ✊ Nắm tay | Nổ tung (một lần, lúc vừa nắm) |
+![AI tự chơi: nhân vật tím đang nhảy, khung bên phải là xác suất thật của mạng nơ-ron cho từng hành động](reports/anh_game.png)
 
-## Kết quả: đang chờ đo trên người thật
+## Kết quả
 
-| Đã đo | Giá trị |
-| --- | ---: |
-| Thời gian MediaPipe xử lý một khung hình (máy phát triển) | khoảng 30 ms |
-| Độ chính xác cử chỉ trên người thật | **chưa đo** |
+Câu chuyện chính: **người làm mẫu nhất quán quan trọng hơn số lượt làm mẫu.** Khi người làm mẫu lúc nhảy sớm
+lúc nhảy muộn, AI học được "trung bình" của họ và nhảy muộn. Thêm từ 10 lên 50 lượt mẫu cũng không sửa được.
 
-Phần "nghiêm túc" của project là đo trên người thật, theo kế hoạch ở mục "Bước tiếp theo".
-Chưa có số thì mình ghi là chưa có, không ước đoán.
+![Hai AI chơi cùng một màn: trên học từ người làm mẫu nhất quán và qua màn, dưới học từ người làm mẫu lúc sớm lúc muộn và chạm gai](reports/so_sanh.gif)
+
+Mỗi AI được đo trên 100 màn "thường" và 100 màn "lạ" chưa thấy bao giờ, 3 lần train với seed khác nhau.
+Số trong ngoặc là thấp nhất – cao nhất qua 3 lần.
+
+| Người làm mẫu (bằng code) | Tự họ qua màn (thường / lạ) | AI học từ 1 lượt | 5 lượt | 10 lượt | 30 lượt | 50 lượt |
+| --- | --- | --- | --- | --- | --- | --- |
+| `chuan`: luôn nhảy giữa cửa sổ an toàn | 100% / 100% | 100% / 100% | 100% / 100% | 100% / 100% | 100% / 100% | 100% / 100% |
+| `hoi_lech`: lệch tối đa nửa cửa sổ | 100% / 86% | 92% / 66% | 97% / 70% | 100% / 95% | 100% / 100% | 100% / 100% |
+| `giong_nguoi`: lúc sớm lúc muộn | 98% / 48% | 60% / 2% | 26% / 0% | 60% / 0% | 60% / 0% | 74% (24–100%) / 2% |
+
+(Ô AI: % qua màn thường / màn lạ, trung bình 3 lần train.)
+
+Những điều đo được:
+
+- **Độ chính xác từng bước gần như vô nghĩa.** "Luôn chạy, không bao giờ nhảy" đã đúng 98,0% số bước và qua 0% số màn.
+  AI học từ người làm mẫu `giong_nguoi` có độ chính xác 97–98% mà chỉ qua 26–74% màn thường.
+- **Người làm mẫu nhất quán thì rất ít mẫu là đủ:** 1 lượt mẫu `chuan` đã qua 100% màn thường và màn lạ.
+  Với `hoi_lech`, số lượt mẫu có tác dụng rõ: màn lạ từ 66% (1 lượt) lên 95% (10 lượt) và 100% (30 lượt).
+  AI còn giỏi hơn người làm mẫu của nó (100% so với 86% ở màn lạ). Mình nghĩ là vì argmax luôn chọn thời điểm nhảy
+  "phổ biến nhất", nên khử bớt độ lệch ngẫu nhiên của người làm mẫu.
+- **AI thua vì nhảy muộn, đúng như lý thuyết.** Mỗi lần AI bật nhảy, mình so khoảng cách lúc đó với cửa sổ an toàn.
+  AI học từ `giong_nguoi` (chọn bằng argmax) không bao giờ nhảy sớm; 8% số lần nhảy ở màn thường và 52% ở màn lạ là nhảy muộn, quá điểm muộn nhất vẫn còn an toàn.
+  AI học từ `chuan` nhảy trong cửa sổ 100% số lần. Bốc thăm thì lệch về cả hai phía (5% sớm, 6% muộn ở màn thường).
+- **Bốc thăm theo xác suất thay vì argmax** cho kết quả ổn định hơn (49–64% màn thường ở mọi cỡ dữ liệu; từ 10 lượt
+  mẫu trở lên, 3 lần train chỉ chênh nhau vài điểm) nhưng trung bình không tốt hơn, và vẫn kém xa người làm mẫu (98%).
+- **Argmax rất "may rủi":** cùng 50 lượt mẫu `giong_nguoi`, 3 lần train cho 100%, 99% và 24% màn thường. Khi hai hành động
+  có xác suất gần nhau, một thay đổi nhỏ của trọng số đủ đổi hẳn hành vi, nên train một lần rồi báo một con số là dễ sai.
+- **Màn lạ: AI hỏng vì gai cao.** Đổi từng yếu tố một, AI học từ 50 lượt `giong_nguoi` qua 38% màn chỉ có gai cao hơn,
+  66% màn chỉ có hố rộng hơn, 65% màn chỉ có vật cản sát nhau hơn, và 2% màn có cả ba. Người làm mẫu của nó qua
+  95%, 90%, 66%. Gai cao làm cửa sổ nhảy hẹp lại, nên nhảy muộn vài pixel là chạm.
+- **Lỗi tích luỹ:** AI qua từng vật cản với xác suất khoảng 94–95%, nhưng một màn có khoảng 10 vật cản nên chỉ qua cả màn
+  53–74%. Công thức p^k (k = số vật cản) dự đoán khá sát: 53% so với 53% đo được (bốc thăm, 50 lượt mẫu).
+- **DAgger** (AI tự chơi 10 màn, người chơi code chuẩn chấm lại hành động đúng ở những tình huống AI gặp) đưa AI từ 60% lên
+  100% màn thường chỉ sau 1 vòng, và 100% màn lạ sau 2 vòng. Nhóm đối chứng thêm đúng bấy nhiêu màn làm mẫu chuẩn cần
+  3 vòng mới tới 100% / 100%. Lợi thế của DAgger ở đây có thật nhưng nhỏ, vì nhãn chuẩn nhất quán đã giúp rất nhiều.
+
+Số liệu đầy đủ (từng seed, từng kiểu thua): `reports/ket_qua.md` và các file CSV trong `reports/`.
+Chạy lại: `python -m src.runner.experiment` (khoảng 20 phút trên CPU; chạy hai lần ra số giống hệt nhau).
 
 ## Cách hoạt động
 
 ```
-Webcam ──► tracker.py ──► 21 điểm / bàn tay ──► gestures.py ──► particles.py ──► cửa sổ OpenCV
-           (MediaPipe)                           (luật hình học)   (hiệu ứng)
-                                                        │
-                                                        └──► evaluation.py (khi bấm t) ──► results/*.csv
+Người làm mẫu ──► game (pymunk) ──► episode: (12 số quan sát, hành động) mỗi bước + kết quả ──► data/demos/
+(tay qua webcam,                                                                                   │
+ bàn phím, hoặc                                                                                    ▼
+ người chơi code)       AI tự chơi màn mới ◄── mạng 2 lớp ẩn (PyTorch, CPU) ◄── behavior cloning
+                               │
+                               └──► đo trên 100 màn thường + 100 màn "lạ" chưa thấy bao giờ
 ```
 
-Mọi khoảng cách đều được chia cho kích thước bàn tay, nên tay ở gần hay xa camera
-thì cử chỉ vẫn được nhận như nhau (có test kiểm tra điều này).
+- **Thế giới:** nhân vật chạy sang phải, nhảy qua khối gai (chạm là thua) và hố (rơi là thua). Màn sinh ngẫu
+  nhiên từ seed. Màn "lạ" có gai cao và rộng hơn, hố rộng hơn, vật cản sát nhau hơn (phần lớn nằm ngoài những gì AI
+  thấy lúc học). Thêm ba kiểu màn chỉ đổi một yếu tố (`gai_cao`, `ho_rong`, `sat_nhau`) để biết AI hỏng vì đâu.
+- **AI nhìn gì:** 12 con số (vận tốc, có đứng trên đất không, và khoảng cách, chiều cao, bề rộng của 2 vật cản
+  sắp tới). Khoảng cách là tương đối nên học ở màn này dùng được ở màn khác.
+- **Hành động:** đứng / chạy / nhảy. Cử chỉ tay: ✋ xoè = chạy, ☝️ chỉ = nhảy, ✊ nắm = đứng.
+  Bàn phím: giữ → để chạy, Space để nhảy.
+- **Người chơi bằng code:** tính "cửa sổ an toàn" từ công thức vật lý (lúc nào nhảy thì chắc chắn qua).
+  Có ba kiểu: `chuan` (luôn nhảy giữa cửa sổ), `hoi_lech`, `giong_nguoi` (lúc sớm lúc muộn trong cả cửa sổ).
+- **DAgger:** cho AI tự chơi, người chơi code chấm lại hành động đúng ở đúng những tình huống AI gặp, train lại.
+- **Đồ hoạ:** vẽ hoàn toàn bằng code, kiểu "neural arcade": nền nhiều lớp (sao, mạng nơ-ron mờ, dãy nhà), nhân vật có
+  hoạt ảnh, bụi, mảnh vỡ, rung màn hình. Khung "AI đang quyết định" hiện xác suất thật của mạng ở từng bước, dải xanh
+  là cửa sổ nhảy an toàn (bật / tắt bằng phím C). Phần vẽ nằm riêng trong `visuals.py`, không đụng tới vật lý.
+
+Giải thích chi tiết (công thức cửa sổ nhảy, vì sao AI nhảy muộn, lỗi tích luỹ): `study_vi/DOC_TRUOC.md`, phần B.
 
 ## Chạy thử
 
 ```powershell
 cd hand-magic
 pip install -r requirements.txt
-python -m src.app
+python -m pytest -q
 ```
 
-Lần đầu chạy sẽ tự tải model nhận diện tay (khoảng 8 MB) vào `models/`.
-Cửa sổ webcam hiện lên. Phím tắt: t = bắt đầu đo độ chính xác (dùng một tay), q hoặc nút X = thoát.
-
-Đo cho nhiều người (mỗi người một mã ẩn danh), rồi gộp kết quả:
+Chơi và xem:
 
 ```powershell
-python -m src.app --participant nguoi_02
-python -m src.report
+python -m src.runner.game                       # chơi bằng bàn phím
+python -m src.runner.game --control tay         # chơi bằng cử chỉ tay qua webcam
+python -m src.runner.game --control code        # xem người chơi bằng code
+python -m src.runner.game --kind la             # màn "lạ", khó hơn
 ```
 
-Chạy test (không cần webcam):
+Trong game: Space (hoặc giữ tay xoè) = bắt đầu, R = chơi lại màn, N = sang màn khác, C = bật / tắt cửa sổ nhảy
+an toàn, Esc = thoát. Sau khi chạy thí nghiệm, xem hai AI đã học: `python -m src.runner.game --control ai`
+(mặc định `models/ai_chuan_50.pt`) hoặc thêm `--model models/ai_giong_nguoi_50.pt --kind la` để xem AI nhảy muộn.
+
+Dạy AI rồi xem nó chơi (khoảng 1 phút):
 
 ```powershell
-python -m pytest -v
+python -m src.runner.make_demos --style chuan --count 10
+python -m src.runner.train --demos data/demos/code_chuan --out models/ai_chuan.pt
+python -m src.runner.game --control ai --model models/ai_chuan.pt
 ```
+
+Chạy lại toàn bộ thí nghiệm (ghi vào `reports/`): `python -m src.runner.experiment`.
+Thử nhanh vài giây để xem code chạy (không ghi đè `reports/`): `python -m src.runner.experiment --quick`.
+
+## Làm mẫu bằng tay thật
+
+Đây là phần mình sẽ tự làm, cần webcam và khoảng 30–45 phút:
+
+1. Ngồi chỗ đủ sáng, chỉ để một tay trong khung hình. Chơi thử vài màn không ghi để quen:
+   `python -m src.runner.game --control tay`
+2. Ghi 30–50 lượt vào một bộ dữ liệu riêng (mỗi lượt tự lưu khi qua màn hoặc thua, kể cả lượt thua):
+   `python -m src.runner.game --control tay --record data/demos/tay_nguoi_01`
+3. Train và đo trên 100 màn thường + 100 màn lạ: `python -m src.runner.train --demos data/demos/tay_nguoi_01 --out models/ai_tay.pt`
+4. Xem AI học từ tay mình chơi: `python -m src.runner.game --control ai --model models/ai_tay.pt`
+5. Để so công bằng với người chơi code, train thêm với 5, 10, 30 lượt đầu (chép một phần thư mục ra bộ mới) và
+   ghi số vào bảng kết quả. Làm thêm một bộ bằng bàn phím (`--control ban_phim`) để so tay với phím.
+
+Điều đáng xem: người thật thiếu nhất quán hơn người chơi code "giong_nguoi" nhiều (và có độ trễ của webcam,
+khoảng 30 ms nhận diện tay), nên rất có thể AI học từ tay sẽ dính đúng lỗi "nhảy muộn" ở bảng trên.
 
 ## Cấu trúc
 
 | File | Làm gì |
 | --- | --- |
-| `src/gestures.py` | Từ 21 điểm, quyết định cử chỉ bằng luật hình học (ngón nào duỗi, có chụm không). |
-| `src/particles.py` | Hệ thống hạt: phun, hút, nổ, mờ dần; vẽ bằng OpenCV. |
-| `src/tracker.py` | Bọc MediaPipe HandLandmarker, tự tải model lần đầu. |
-| `src/evaluation.py` | Buổi đo (4 cử chỉ × 3 giây), độ chính xác, bảng nhầm lẫn, lưu / gộp CSV. |
-| `src/app.py` | `process_frame`: cử chỉ → hiệu ứng → ghi kết quả đo (test được không cần webcam); `main`: vòng lặp webcam. |
-| `src/report.py` | Gộp kết quả đo của mọi người, in báo cáo. |
-| `tests/` | 32 test pytest, dùng bàn tay giả nên không cần webcam. |
+| `src/runner/level.py` | Sinh màn chơi từ seed: gai và hố, kiểu "thuong" và "la". |
+| `src/runner/world.py` | Thế giới pymunk: chạy, nhảy, va chạm, thắng / thua, 12 số quan sát. Không vẽ gì. |
+| `src/runner/demo_player.py` | Người chơi bằng code: tính cửa sổ nhảy an toàn; `expert_action` để chấm DAgger. |
+| `src/runner/episodes.py` | Ghi lượt chơi thành episode, lưu / đọc theo bố cục LeRobot (parquet + jsonl). |
+| `src/runner/policy.py` | Mạng nơ-ron, train behavior cloning, cho AI chơi (từng màn hoặc nhiều màn cùng lúc), DAgger. |
+| `src/runner/experiment.py` | Các thí nghiệm, ghi `reports/`. |
+| `src/runner/make_demos.py`, `train.py` | Sinh bộ dữ liệu mẫu bằng code; train từ một bộ dữ liệu bất kỳ. |
+| `src/runner/controls.py` | Phím / cử chỉ → hành động (hàm thuần, test được). |
+| `src/runner/hand_input.py` | Đọc webcam + MediaPipe ở luồng riêng để game không bị giật. |
+| `src/runner/game.py` | Cửa sổ Pygame: ai điều khiển, khi nào ghi dữ liệu. |
+| `src/runner/visuals.py` | Toàn bộ phần vẽ: nền, nhân vật, hiệu ứng, bảng thông tin, màn hình đầu, bảng kết quả. |
+| `src/runner/record_gif.py` | Quay GIF không cần mở cửa sổ, ghép hai AI cùng một màn để so sánh. |
+| `src/gestures.py`, `src/tracker.py` | Từ v1: 21 điểm bàn tay → cử chỉ; bọc MediaPipe. |
+| `tests/` | 72 test pytest, không cần webcam, không mở cửa sổ. |
 
-## Nguyên tắc an toàn và riêng tư
+## An toàn và riêng tư
 
-Hình ảnh từ camera chỉ được xử lý trên máy, không lưu và không gửi đi đâu.
-File CSV kết quả chỉ chứa mã người thử ẩn danh, cử chỉ và độ trễ.
+Hình ảnh webcam chỉ dùng để nhận cử chỉ, không lưu và không gửi đi đâu. Episode chỉ chứa 12 con số mỗi bước,
+hành động và kết quả, không có ảnh. Thư mục `data/` không được đưa lên GitHub.
 
-## Giới hạn đã biết
+## Giới hạn
 
-- Ngưỡng trong `gestures.py` chọn bằng tay giả và ước lượng, chưa chỉnh trên tay thật.
-- Ngón cái chưa được dùng để phân loại (trừ cử chỉ chụm).
-- Khi tay nghiêng ngang hoặc quay mu bàn tay về camera, luật có thể nhầm.
-- Khi có 2 tay, thứ tự tay MediaPipe trả về có thể đổi giữa các khung hình, nên hiệu ứng "nổ" đôi khi
-  bị lặp. Chế độ đo chỉ dùng tay đầu tiên, vì vậy nên đo với một tay.
-- Buổi đo bị ngắt giữa chừng (bấm q) thì không lưu, để kết quả không bị lệch vì thiếu cử chỉ.
-- Chữ trên cửa sổ OpenCV không có dấu, vì hàm vẽ chữ của OpenCV không hỗ trợ tiếng Việt.
-- Bạn bè phải chạy trên máy (không mở link là chơi được như bản web). Để khoe, quay video demo.
+- Đây là mô phỏng 2D, không phải robot thật. AI nhìn 12 con số đã tính sẵn chứ không nhìn ảnh, nên bài toán
+  dễ hơn nhiều so với robot thật (không có nhiễu cảm biến, không phải tự nhận ra vật cản).
+- Mọi số liệu hiện tại đến từ người chơi viết bằng code. Độ "giống người" của kiểu `giong_nguoi` chỉ là giả định
+  (nhảy ngẫu nhiên đều trong cửa sổ an toàn); người thật còn có độ trễ, mỏi tay, nhận nhầm cử chỉ.
+- Nhân vật chỉ chạy sang phải với tốc độ cố định, nên "đứng" gần như không bao giờ cần. Game đơn giản có chủ ý
+  để thấy rõ từng hiện tượng.
+- DAgger ở đây dùng người chơi code làm chuyên gia chấm điểm (miễn phí, nhất quán tuyệt đối). Với người thật,
+  chấm từng bước rất tốn công.
+- Lượt làm mẫu bị hỏng bị bỏ khi train (giống cách thường làm với dữ liệu người thật), nên dữ liệu thiếu đúng những ca
+  sát biên. Với `giong_nguoi` chỉ 2 trong 52 lượt bị bỏ, nhưng với người thật con số này sẽ lớn hơn.
+- 3 lần train là ít khi kết quả dao động mạnh như argmax ở trên; khoảng thấp nhất – cao nhất trong bảng nên đọc kèm.
+- Trong lúc thử nghiệm đầu, mình đã nhìn kết quả trên các màn đo khi quyết định train theo số lần cập nhật cố định thay vì
+  theo số epoch (để so công bằng giữa các cỡ dữ liệu). Ngoài quyết định đó, không tham số nào được chỉnh theo màn đo.
 
 ## Bước tiếp theo
 
-1. Mời 5–10 người chưa từng thử, mỗi người chạy một buổi đo (phím t) với mã ẩn danh riêng.
-2. `python -m src.report`: độ chính xác theo cử chỉ và theo người, bảng nhầm lẫn, độ trễ trung vị.
-3. Xem cử chỉ nào hay bị nhầm với cử chỉ nào, vì sao, chỉnh ngưỡng rồi đo lại trên người mới.
-4. Thay luật bằng một model nhỏ học từ 21 điểm, so với luật trên người chưa thấy.
+1. Làm mẫu bằng tay thật 30–50 lượt (mục ở trên), so với bàn phím và với người chơi code.
+2. Thử action chunking: dự đoán cả đoạn hành động sắp tới, xem có sửa được lỗi "nhảy muộn" khi dữ liệu thiếu nhất quán.
+3. Thử HG-DAgger với người thật: AI chơi, người giơ tay cầm lái lại khi thấy AI sắp hỏng, chỉ ghi đoạn người sửa.
+4. Quay GIF người chơi bằng tay thật qua webcam (GIF hiện tại là AI chơi, quay bằng `record_gif.py`).
+
+## Phần 1: app hạt sáng bằng cử chỉ tay (v1)
+
+Chạy: `python -m src.app`. Webcam nhận diện tay (MediaPipe, khoảng 30 ms mỗi khung hình trên máy phát triển),
+phân loại 4 cử chỉ bằng luật hình học và biến thành hiệu ứng hạt sáng. Phím t = đo độ chính xác cử chỉ,
+q = thoát. Độ chính xác trên người thật **chưa đo** (cần 5–10 người, mỗi người một mã ẩn danh:
+`python -m src.app --participant nguoi_02`, rồi `python -m src.report`).
+
+| Cử chỉ | Hiệu ứng | Trong game v2 |
+| --- | --- | --- |
+| ✋ Xoè tay | Phun hạt xanh từ lòng bàn tay | Chạy |
+| ☝️ Chỉ tay | Vẽ vệt vàng theo đầu ngón trỏ | Nhảy |
+| 🤏 Chụm tay | Hút mọi hạt về chỗ chụm | Đứng |
+| ✊ Nắm tay | Nổ tung (một lần, lúc vừa nắm) | Đứng |
+
+Giới hạn đã biết của v1: ngưỡng trong `gestures.py` chọn bằng tay giả, chưa chỉnh trên tay thật; ngón cái chưa
+dùng (trừ cử chỉ chụm); tay nghiêng ngang hoặc quay mu bàn tay về camera có thể bị nhầm; chữ trên cửa sổ
+OpenCV không có dấu. Chi tiết: `study_vi/DOC_TRUOC.md`, phần A.
 
 ## Giấy phép
 
