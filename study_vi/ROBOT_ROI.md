@@ -36,15 +36,20 @@ Khi bật (`assist = 1`), mỗi bước vật lý có thêm:
 Robot hình người thật cũng chia việc như vậy: người điều khiển ra ý định, bộ điều khiển bên dưới giữ thăng bằng.
 Câu hỏi thí nghiệm ở giai đoạn 2: bật / tắt phần này thì người làm mẫu đều tay hơn bao nhiêu, AI học tốt hơn bao nhiêu.
 
-## 4. Từ bàn tay ra 5 điểm điều khiển (controls.py)
+## 4. Từ bàn tay ra 5 điểm điều khiển (controls.py, robot.py)
 
-1. Tâm lòng bàn tay = trung bình cổ tay và 4 gốc ngón (điểm 0, 5, 9, 13, 17). Chỉ dùng vùng giữa 60% ảnh webcam,
-   nên không cần với tay ra tận mép.
-2. Mỗi đầu ngón (điểm 4, 8, 12, 16, 20): điểm điều khiển = tâm + 520 x (đầu ngón − tâm). Nhân thêm 4/3 cho trục x
-   vì ảnh webcam 640 x 480 không vuông.
-3. Hiệu chỉnh (phím K): ghi nhớ dáng tay thả lỏng của bạn, từ đó dáng đó ứng với robot đứng yên.
-   Mỗi người có bàn tay và thói quen giơ tay khác nhau, nên không có bước này thì người này thấy dây căng, người kia thấy dây chùng.
-4. Lọc rung EMA: `mới = 0,5 x đo được + 0,5 x cũ`. Mượt hơn nhưng trễ thêm khoảng 1 khung hình.
+1. Khi chơi bằng tay, ảnh webcam được trải kín màn hình game (giữ tỉ lệ 4:3, cắt bớt phần thừa) làm nền.
+2. Mỗi đầu ngón (điểm 4, 8, 12, 16, 20 của MediaPipe) có đúng một vị trí trên màn hình, và **điểm điều khiển dây
+   chính là vị trí đó**: dây phát sáng đi ra từ đúng ngón tay bạn thấy trên màn hình. Hàm `fingertips_on_screen`
+   và hàm vẽ nền webcam dùng chung một cách tính (`camera_view`), nên hai thứ luôn khớp nhau.
+3. **Buộc dây** (`rig_strings`): lần đầu thấy tay mỗi lượt, hoặc khi bấm K, dây được buộc lại vào 5 đầu ngón tay
+   như người cầm con rối nhấc lên tại chỗ. Độ dài "chuẩn" của mỗi dây được tính sao cho: tay giữ nguyên dáng và độ
+   cao này thì robot đứng thẳng trên đất, ngay dưới ngón giữa. Mỗi người giơ tay một kiểu, nên bước này thay cho
+   việc hiệu chỉnh bằng tay.
+4. **Tự thu dây** (`reel_in`): sau khi buộc, dây đang dài hơn độ dài chuẩn sẽ ngắn lại 180 pixel / giây, kéo robot
+   sang đứng dưới bàn tay. Dây chỉ kéo không đẩy, nên tay đưa sang phải thì robot bị kéo theo, giơ cao thì robot bay,
+   gập một ngón thì dây đó chùng xuống.
+5. Lọc rung EMA: `mới = 0,5 x đo được + 0,5 x cũ`. Mượt hơn nhưng trễ thêm khoảng 1 khung hình.
 
 ## 5. Ghép hình vẽ vào khung vật lý (robot_art.py)
 

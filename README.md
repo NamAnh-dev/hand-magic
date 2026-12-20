@@ -226,7 +226,10 @@ chân. Mục tiêu cuối: **AI học cách giật dây từ cách bạn giật 
   Mỗi khung hình, từng bộ phận được xoay theo góc của nó trong pymunk và đặt sao cho khớp trên hình trùng khớp thật,
   nên hình luôn bám đúng khung vật lý (`src/puppet/robot_art.py`).
 - Thử thách 1 "Tới cờ, né đá rơi": đá được báo trước 1 giây rồi mới rơi, trúng đầu / thân mất 1 trong 3 mạng, 45 giây.
-- Điều khiển bằng 5 ngón tay (hiệu chỉnh dáng nghỉ bằng phím K, lọc rung EMA), bằng chuột + phím A S D F G,
+- Chơi bằng tay: ảnh webcam trải kín màn hình, 5 sợi dây cam phát sáng đi ra từ đúng 5 đầu ngón tay của bạn.
+  Thấy tay là dây tự buộc vào ngón tay rồi tự thu ngắn cho tới khi robot đứng dưới bàn tay (bấm K để buộc lại).
+  Có thẻ AGENT / STATUS cạnh đầu robot và khung log kiểu terminal ghi sự kiện thật (thấy tay, đá sắp rơi, bị trúng).
+- Điều khiển bằng chuột + phím A S D F G,
   hoặc người chơi bằng code (đi tới cờ, chạy nhanh khi thấy đá sắp rơi: tới cờ 20/20 lượt thử).
 - Ghi episode kiểu LeRobot: 36 số quan sát (dáng robot so với thân, điểm điều khiển, viên đá gần nhất, khoảng cách tới cờ),
   hành động là 10 số (toạ độ 5 điểm điều khiển).
@@ -235,7 +238,7 @@ Chạy thử:
 
 ```bash
 python -m src.puppet.game                       # chuột + phím
-python -m src.puppet.game --control tay         # 5 ngón tay qua webcam (giơ tay phải, thả lỏng, bấm K)
+python -m src.puppet.game --control tay         # 5 ngón tay qua webcam (giơ tay phải, lòng bàn tay vào camera)
 python -m src.puppet.game --control code        # xem người chơi bằng code
 python -m src.puppet.game --assist 0            # tắt tự giữ thăng bằng
 python -m src.puppet.game --control tay --record data/puppet/tay_01   # vừa chơi vừa ghi demo
