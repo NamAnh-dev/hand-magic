@@ -4,3 +4,10 @@ opencv-python>=4.8 # đọc webcam, vẽ hiệu ứng, mở cửa sổ
 numpy>=1.26
 pandas>=2.0        # gộp kết quả đo của nhiều người
 pytest>=8.0
+
+# Hand Magic v2 "Dạy AI bằng tay"
+pygame>=2.5        # cửa sổ game
+pymunk>=7.0        # vật lý 2D: trọng lực, va chạm
+torch>=2.2         # mạng nơ-ron nhỏ, chạy trên CPU (máy không cần GPU)
+pyarrow>=15        # lưu episode dạng parquet (giống LeRobot)
+tabulate>=0.9      # in bảng kết quả ra markdown

@@ -13,6 +13,10 @@ jobs:
           python-version: "3.12"
       # OpenCV cần thư viện đồ hoạ của hệ điều hành, máy Linux của CI có thể chưa có sẵn
       - run: sudo apt-get update && sudo apt-get install -y libgl1 libglib2.0-0
+      # Cài PyTorch bản CPU trước: bản mặc định trên Linux kèm CUDA, nặng vài GB mà CI không dùng tới
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements.txt ruff
       - run: ruff check .
       - run: pytest -q
+        env:
+          SDL_VIDEODRIVER: dummy   # test phần vẽ game mà không mở cửa sổ
