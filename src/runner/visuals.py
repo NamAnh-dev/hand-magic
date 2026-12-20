@@ -50,11 +50,11 @@ WHITE = (234, 242, 255)
 MUTED = (120, 140, 175)
 
 MODE_COLORS = {"tay": CYAN, "ban_phim": CYAN, "ai": VIOLET, "code": GOLD}
-MODE_TITLES = {
-    "tay": "NGƯỜI ĐIỀU KHIỂN · CỬ CHỈ TAY",
-    "ban_phim": "NGƯỜI ĐIỀU KHIỂN · BÀN PHÍM",
-    "ai": "AI ĐIỀU KHIỂN · MẠNG NƠ-RON",
-    "code": "NGƯỜI CHƠI CODE (LÀM MẪU)",
+MODE_TITLES = {          # (dòng lớn, dòng nhỏ): ai xem GIF 1-2 giây cũng biết ngay ai đang điều khiển
+    "tay": ("BẠN ĐANG ĐIỀU KHIỂN", "bằng cử chỉ tay qua webcam"),
+    "ban_phim": ("BẠN ĐANG ĐIỀU KHIỂN", "bằng bàn phím"),
+    "ai": ("AI TỰ CHƠI", "mạng nơ-ron tự quyết định từng bước"),
+    "code": ("NGƯỜI CHƠI CODE", "làm mẫu bằng công thức vật lý"),
 }
 ACTION_LABELS = {STAND: "đứng", RUN: "chạy", JUMP: "nhảy"}
 OUTCOME_TEXT = {
@@ -200,7 +200,7 @@ class CharacterAnimator:
         self.blink_timer = 4 if frame % 95 == 0 else max(0, self.blink_timer - 1)
         # Vệt mờ: nhớ 5 vị trí gần nhất khi đang bay
         if airborne:
-            self.trail = ([position] + self.trail)[:5]
+            self.trail = ([position] + self.trail)[:4]
         elif self.trail:
             self.trail.pop()
 
@@ -219,6 +219,7 @@ class Renderer:
             "small": pygame.font.SysFont("segoeui,arial", 14),
             "body": pygame.font.SysFont("segoeui,arial", 17),
             "bold": pygame.font.SysFont("segoeui,arial", 17, bold=True),
+            "head": pygame.font.SysFont("segoeui,arial", 24, bold=True),
             "banner": pygame.font.SysFont("segoeui,arial", 42, bold=True),
             "title": pygame.font.SysFont("segoeui,arial", 58, bold=True),
             "huge": pygame.font.SysFont("segoeui,arial", 96, bold=True),
@@ -229,6 +230,8 @@ class Renderer:
         self.shake = 0.0
         self.flash = 0
         self.result_frames = 0
+        self.popups: list[list] = []          # chữ nổi lên: [chữ, x thế giới, y thế giới, số khung còn lại]
+        self._passed = 0
         self._world_id = None
         self._was_on_ground = True
         self._last_outcome = None
@@ -270,8 +273,8 @@ class Renderer:
             near = sorted(nodes, key=lambda b: (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)[1:3]
             for b in near:
                 self._network_edges.append((a, b))
-                pygame.draw.line(tile, (60, 80, 130, 70), a, b, 1)
-            pygame.draw.circle(tile, (90, 120, 190, 110), a, 3 if i % 3 else 4)
+                pygame.draw.line(tile, (60, 80, 130, 45), a, b, 1)
+            pygame.draw.circle(tile, (90, 120, 190, 75), a, 3 if i % 3 else 4)
         return tile
 
     def _make_skyline(self) -> pygame.Surface:
@@ -288,7 +291,7 @@ class Renderer:
                 for wx in range(x + 6, x + width - 12, 12):
                     if rng.random() < 0.18:
                         color = CYAN if rng.random() < 0.6 else VIOLET
-                        pygame.draw.rect(tile, (*color, 110), (wx, wy, 4, 5))
+                        pygame.draw.rect(tile, (*color, 75), (wx, wy, 4, 5))
             x += width
         return tile
 
@@ -334,7 +337,13 @@ class Renderer:
             self.character = CharacterAnimator()
             self._was_on_ground, self._last_outcome = True, None
             self.result_frames = 0
+            self.popups, self._passed = [], 0
             return
+
+        passed = world.obstacles_passed()
+        if passed > self._passed and world.outcome in (None, SUCCESS):
+            self.popups.append(["+1 vượt qua", world.x, world.bottom + PLAYER_HEIGHT + 20, 24])
+        self._passed = passed
 
         on_ground = world.on_ground()
         feet = (world.x, world.bottom)
@@ -388,6 +397,7 @@ class Renderer:
         self._draw_particles(camera_x, shake_y)
         if world.outcome not in (HIT_SPIKE, FELL):
             self._draw_player(world, camera_x, shake_y, view)
+        self._draw_popups(camera_x, shake_y)
 
         if self.flash > 0:                       # nháy trắng-đỏ một chút khi thua
             overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -479,10 +489,19 @@ class Renderer:
         latest, earliest = jump_window(obstacle)
         x0, top = self.to_screen(obstacle.x - earliest, 0, camera_x, shake_y)
         x1, _ = self.to_screen(obstacle.x - latest, 0, camera_x, shake_y)
+        green = (120, 255, 170)
+        # Sáng lên khi mép trước nhân vật đang nằm trong dải (bật nhảy lúc này là qua)
+        inside = obstacle.x - earliest <= world.front <= obstacle.x - latest
         band = pygame.Surface((max(1, x1 - x0), 10), pygame.SRCALPHA)
-        band.fill((120, 255, 170, 120))
+        band.fill((*green, 200 if inside else 110))
+        shimmer = (self.frame * 4) % max(1, x1 - x0)                 # vệt sáng chạy dọc dải
+        pygame.draw.rect(band, (*WHITE, 120), (shimmer, 0, 6, 10))
         self.surface.blit(band, (x0, top - 10))
-        self.text("nhảy ở đây", "small", (150, 255, 190), (x0 + (x1 - x0) // 2, top - 12), "midbottom")
+        obstacle_x, _ = self.to_screen(obstacle.x, 0, camera_x, shake_y)
+        for dash in range(x1 + 4, obstacle_x - 2, 8):                  # vạch nối tới vật cản
+            dash_end = min(dash + 4, obstacle_x - 2)
+            pygame.draw.line(self.surface, green, (dash, top - 5), (dash_end, top - 5), 1)
+        self.text("cửa sổ nhảy an toàn", "small", green, (x0 + (x1 - x0) // 2, top - 12), "midbottom")
 
     def _draw_spikes(self, world: RunnerWorld, camera_x: float, shake_y: float) -> None:
         for obstacle in world.level.obstacles:
@@ -491,7 +510,7 @@ class Renderer:
             left, base = self.to_screen(obstacle.x, 0, camera_x, shake_y)
             if left > WIDTH + 20 or left + obstacle.width < -20:
                 continue
-            radius = int(obstacle.width * 0.9 + 18)
+            radius = int(obstacle.width * 0.6 + 14)
             self.surface.blit(self.glow(RED, radius), (left + obstacle.width / 2 - radius, base - radius),
                               special_flags=pygame.BLEND_ADD)
             teeth = max(1, round(obstacle.width / 14))
@@ -524,6 +543,14 @@ class Renderer:
         pygame.draw.polygon(self.surface, GOLD, flag)
         self.text("ĐÍCH", "small", GOLD, (x, y - 126), "midbottom")
 
+    def _draw_popups(self, camera_x: float, shake_y: float) -> None:
+        for popup in self.popups:
+            label, x, y, life = popup
+            sx, sy = self.to_screen(x, y + (24 - life) * 1.5, camera_x, shake_y)
+            self.text(label, "bold", mix(NAVY, CYAN, life / 24), (sx, sy), "midbottom", shadow=False)
+            popup[3] -= 1
+        self.popups = [p for p in self.popups if p[3] > 0]
+
     def _draw_particles(self, camera_x: float, shake_y: float) -> None:
         for p in self.particles.particles:
             sx, sy = self.to_screen(p.x, p.y, camera_x, shake_y)
@@ -545,7 +572,7 @@ class Renderer:
         # Vệt mờ phía sau khi bay
         for i, (bx, by) in enumerate(anim.trail[1:], start=1):
             ghost = pygame.Surface((PLAYER_WIDTH, PLAYER_HEIGHT), pygame.SRCALPHA)
-            pygame.draw.rect(ghost, (*color, 90 - i * 18), ghost.get_rect(), border_radius=8)
+            pygame.draw.rect(ghost, (*color, 120 - i * 35), ghost.get_rect(), border_radius=8)
             gx, gy = self.to_screen(bx, by + PLAYER_HEIGHT, camera_x, shake_y)
             self.surface.blit(ghost, (gx, gy))
 
@@ -554,7 +581,7 @@ class Renderer:
         height = PLAYER_HEIGHT * anim.scale_y
         body = pygame.Rect(0, 0, int(width), int(height))
         body.midbottom = (feet_x, feet_y)
-        self.surface.blit(self.glow(color, 34), (body.centerx - 34, body.centery - 34),
+        self.surface.blit(self.glow(color, 46), (body.centerx - 46, body.centery - 46),
                           special_flags=pygame.BLEND_ADD)
 
         # Hai chân: đung đưa khi chạy trên đất, co lại khi bay
@@ -566,7 +593,7 @@ class Renderer:
                              (leg_x, body.bottom + (2 if running else 0)), 4)
 
         pygame.draw.rect(self.surface, color, body, border_radius=8)
-        pygame.draw.rect(self.surface, mix(color, WHITE, 0.5), body, width=2, border_radius=8)
+        pygame.draw.rect(self.surface, mix(color, WHITE, 0.75), body, width=2, border_radius=8)
 
         # Kính mắt tối và hai mắt phát sáng nhìn về phía trước
         visor = pygame.Rect(0, 0, int(width * 0.78), int(height * 0.32))
@@ -595,20 +622,22 @@ class Renderer:
         color = MODE_COLORS.get(view.mode, CYAN)
 
         # Góc trái: ai đang điều khiển, đang làm gì, có ghi dữ liệu không
-        self.panel(pygame.Rect(10, 10, 300, 92), color)
-        self.text(MODE_TITLES.get(view.mode, view.mode), "bold", color, (24, 18), shadow=False)
-        label = self.text("Hành động:", "body", MUTED, (24, 44), shadow=False)
-        chip = pygame.Rect(label.right + 10, 44, 84, 24)
+        self.panel(pygame.Rect(10, 10, 300, 112), color)
+        headline, subtitle = MODE_TITLES.get(view.mode, (view.mode, ""))
+        self.text(headline, "head", color, (24, 14), shadow=False)
+        self.text(subtitle, "small", MUTED, (24, 44), shadow=False)
+        label = self.text("Hành động:", "body", MUTED, (24, 64), shadow=False)
+        chip = pygame.Rect(label.right + 10, 64, 84, 24)
         chip_color = {STAND: MUTED, RUN: CYAN, JUMP: GOLD}[view.action]
         pygame.draw.rect(self.surface, mix(chip_color, NIGHT, 0.6), chip, border_radius=8)
         pygame.draw.rect(self.surface, chip_color, chip, width=2, border_radius=8)
         self.text(ACTION_LABELS[view.action].upper(), "bold", WHITE, chip.center, "center", shadow=False)
         if view.recording:
             if (self.frame // 15) % 2 == 0:
-                pygame.draw.circle(self.surface, RED, (30, 83), 6)
-            self.text(f"ĐANG GHI · {view.saved} lượt mẫu", "body", RED, (44, 72), shadow=False)
+                pygame.draw.circle(self.surface, RED, (30, 103), 6)
+            self.text(f"ĐANG GHI · {view.saved} lượt mẫu", "body", RED, (44, 92), shadow=False)
         else:
-            self.text("Không ghi dữ liệu", "body", MUTED, (24, 72), shadow=False)
+            self.text("Không ghi dữ liệu", "body", MUTED, (24, 92), shadow=False)
 
         # Ở giữa: thanh tiến độ của màn, có vạch đánh dấu từng vật cản
         self._draw_progress(world, view)
@@ -650,18 +679,20 @@ class Renderer:
                                                             bar.height), border_radius=4)
         pygame.draw.circle(self.surface, WHITE, (bar.left + int(bar.width * progress), bar.centery), 6)
         pygame.draw.circle(self.surface, GOLD, (bar.right, bar.centery), 5)
+        self.text("đích", "small", GOLD, (bar.right + 10, bar.centery), "midleft", shadow=False)
 
     def _draw_brain(self, view: ViewInfo) -> None:
         """Khung "AI đang nghĩ": xác suất THẬT mạng nơ-ron cho mỗi hành động ở bước này."""
-        box = pygame.Rect(WIDTH - 250, 10, 240, 112)
+        box = pygame.Rect(WIDTH - 260, 10, 250, 134)
         self.panel(box, VIOLET)
-        self.text("AI ĐANG NGHĨ", "bold", VIOLET, (box.left + 14, box.top + 8), shadow=False)
+        self.text("AI ĐANG QUYẾT ĐỊNH", "bold", VIOLET, (box.left + 14, box.top + 8), shadow=False)
         chosen = max(range(3), key=lambda i: view.probabilities[i])
         for row, action in enumerate((JUMP, RUN, STAND)):
             y = box.top + 36 + row * 24
             p = view.probabilities[action]
             label_color = WHITE if action == chosen else MUTED
-            self.text(ACTION_LABELS[action], "body", label_color, (box.left + 14, y - 2), shadow=False)
+            font = "bold" if action == chosen else "body"
+            self.text(ACTION_LABELS[action], font, label_color, (box.left + 14, y - 2), shadow=False)
             track = pygame.Rect(box.left + 66, y + 3, 120, 12)
             pygame.draw.rect(self.surface, NAVY, track, border_radius=6)
             fill_color = {JUMP: GOLD, RUN: CYAN, STAND: MUTED}[action]
@@ -670,6 +701,8 @@ class Renderer:
             if action == chosen:
                 pygame.draw.rect(self.surface, WHITE, track.inflate(4, 4), width=1, border_radius=7)
             self.text(f"{p:.0%}", "small", label_color, (box.right - 12, y), "topright", shadow=False)
+        self.text(f"Chọn: {ACTION_LABELS[chosen].upper()}", "bold", WHITE, (box.left + 14, box.bottom - 28),
+                  shadow=False)
 
     def _draw_webcam(self, view: ViewInfo) -> None:
         box = pygame.Rect(WIDTH - 230, 10, 220, 186)
