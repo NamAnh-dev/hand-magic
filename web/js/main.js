@@ -1,0 +1,282 @@
+// Nối mọi thứ: cảnh 3D, robot, bàn tay, dây và HUD. Vòng lặp chạy mỗi khung hình.
+
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { Robot, HEIGHT } from "./robot.js";
+import { STYLES } from "./nhan_vat.js";
+import { WebcamHand, MouseHand } from "./hand.js";
+import { FlickDetector, commandFromHand, handTilt } from "./gestures.js";
+import { drawStrings } from "./strings.js";
+import { Hud } from "./hud.js";
+
+const params = new URLSearchParams(location.search);
+
+// ---------- Cảnh 3D ----------
+const canvas = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+
+const scene = new THREE.Scene();
+// Ánh sáng môi trường (phòng ảo) cho bề mặt kim loại / bóng có thứ để phản chiếu.
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+// Máy quay gần: nhân vật cao khoảng 60% màn hình như video mẫu, vẫn chừa chỗ phía trên cho động tác lộn.
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+camera.position.set(0, 1.95, 9.4);
+camera.lookAt(0, 1.75, 0);
+
+// Ánh sáng: dịu từ trên, đèn chính phía trước bên trái, 2 đèn viền (cam và xanh) phía sau cho robot nổi khối.
+scene.add(new THREE.HemisphereLight(0xbfc8ff, 0x1a1410, 0.6));
+const key = new THREE.DirectionalLight(0xfff1e0, 2.0);
+key.position.set(-4, 7, 8);
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+scene.add(key);
+const rimOrange = new THREE.DirectionalLight(0xff8a30, 2.5);
+rimOrange.position.set(6, 4, -6);
+scene.add(rimOrange);
+const rimBlue = new THREE.DirectionalLight(0x5aa0ff, 2.0);
+rimBlue.position.set(-6, 3, -5);
+scene.add(rimBlue);
+
+// Bệ hologram dưới chân robot: vòng sáng cam + bóng mờ.
+const pad = new THREE.Group();
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(0.95, 1.02, 64),
+  new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+);
+const ring2 = new THREE.Mesh(
+  new THREE.RingGeometry(1.25, 1.27, 64),
+  new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
+);
+const shadow = new THREE.Mesh(
+  new THREE.CircleGeometry(0.95, 48),
+  new THREE.ShadowMaterial({ opacity: 0.45 }),
+);
+for (const m of [ring, ring2, shadow]) m.rotation.x = -Math.PI / 2;
+shadow.receiveShadow = true;
+ring.position.y = 0.01;
+ring2.position.y = 0.01;
+pad.add(shadow, ring, ring2);
+scene.add(pad);
+
+// ---------- Lớp vẽ dây (2D) ----------
+const stringCanvas = document.getElementById("strings");
+const ctx = stringCanvas.getContext("2d");
+
+let width = 0;
+let height = 0;
+let limits = { min: -3, max: 1 };
+function resize() {
+  width = innerWidth;
+  height = innerHeight;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  const ratio = Math.min(devicePixelRatio, 2);
+  stringCanvas.width = width * ratio;
+  stringCanvas.height = height * ratio;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  // Robot được đi từ mép trái tới giữa màn hình (bên phải để cho bàn tay và terminal).
+  const halfW = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  limits = { min: -halfW + 1.0, max: halfW * 0.02 };
+}
+addEventListener("resize", resize);
+resize();
+
+function toScreen(v) {
+  const p = v.clone().project(camera);
+  return { x: (p.x * 0.5 + 0.5) * width, y: (-p.y * 0.5 + 0.5) * height };
+}
+
+// ---------- Robot, bàn tay, HUD ----------
+const hud = new Hud();
+const robot = new Robot(scene);
+const flick = new FlickDetector();
+
+let hand;
+async function startHand() {
+  if (params.get("mode") !== "chuot") {
+    try {
+      hand = new WebcamHand(document.getElementById("webcam"));
+      hud.write("booting hand_tracker (mediapipe) ...");
+      await hand.start();
+      hud.write("[ok] webcam ready · show your hand");
+      return;
+    } catch (err) {
+      hud.write(`[warn] no camera (${err.name || "error"}) -> mouse mode`);
+    }
+  }
+  hand = new MouseHand(window);
+  document.addEventListener("mouseleave", () => (hand.pos = null));
+  hud.write("[ok] mouse mode · hold left button = lift");
+}
+
+robot.onEvent((type, data) => {
+  if (type === "move-start") hud.onMoveStart(data.name);
+  if (type === "move-end") hud.onMoveEnd(data.name);
+  if (type === "lift-start") hud.write("lifting: string tension 4/5 -> body");
+  if (type === "lift-end") hud.write("done - heavy lifting", "done");
+  if (type === "land" && data.name === "lon") hud.glitch(160);
+});
+
+// ---------- Bàn phím ----------
+const keys = new Set();
+const KEY_MOVES = {
+  Space: "nhay",
+  KeyF: "lon",
+  KeyB: "lon_truoc",
+  KeyR: "xoay",
+  KeyJ: "dam",
+  KeyT: "like",
+  KeyW: "vay",
+  KeyD: "mua",
+};
+// Phím 1 / 2 / 3: đổi kiểu vẻ ngoài ngay khi đang chơi
+const STYLE_KEYS = { Digit1: "ngoc_trai", Digit2: "mecha", Digit3: "hologram" };
+addEventListener("keydown", (e) => {
+  if (e.code === "KeyH") {
+    const help = document.getElementById("help");
+    help.hidden = !help.hidden;
+    return;
+  }
+  if (STYLE_KEYS[e.code] && robot.character) {
+    robot.setStyle(STYLE_KEYS[e.code]);
+    localStorage.setItem("kieu", STYLE_KEYS[e.code]);
+    hud.write(`style -> ${STYLES[STYLE_KEYS[e.code]].name}`);
+    hud.glitch(200);
+    return;
+  }
+  if (KEY_MOVES[e.code] && !e.repeat) robot.play(KEY_MOVES[e.code]);
+  keys.add(e.code);
+  if (e.code === "Space") e.preventDefault();
+});
+addEventListener("keyup", (e) => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+
+// ---------- Vòng lặp ----------
+const clock = new THREE.Clock();
+let present = false;
+let lastShape = null;
+let lastTips = null;
+let stringAlpha = 0;
+
+// Một bước mô phỏng + vẽ. dt: số giây trôi qua kể từ bước trước.
+let time = 0;
+function step(dt) {
+  time += dt;
+
+  const h = hand ? hand.update(time, width, height) : { present: false };
+  if (h.present !== present) {
+    present = h.present;
+    hud.setTracking(present, hand && hand.mode);
+    if (!present) {
+      hud.write(hand && hand.mode === "chuot" ? "[..] mouse lost" : "[!!] hand lost -> idle");
+      hud.glitch(320);
+      flick.reset();
+    } else {
+      hud.write(hand.mode === "chuot" ? "[ok] mouse tracked" : "[ok] hand tracked");
+      hud.glitch(140);
+    }
+  }
+
+  const robotScreen = toScreen(new THREE.Vector3(robot.x, 0, 0));
+  const head = robot.character ? toScreen(robot.headTop()) : toScreen(new THREE.Vector3(robot.x, HEIGHT, 0));
+
+  // Lệnh từ bàn tay
+  let move = 0;
+  let lift = false;
+  if (h.present) {
+    const flicked = flick.update(time, h.palm.y, h.size);
+    const cmd = commandFromHand({
+      shape: h.shape,
+      flick: flicked,
+      tilt: hand.mode === "tay" ? handTilt(h.points) : null,
+      palmX: h.palm.x / width,
+      robotX: robotScreen.x / width,
+      lastShape,
+    });
+    move = cmd.move;
+    lift = cmd.lift;
+    if (cmd.action) robot.play(cmd.action);
+    lastShape = h.shape;
+
+    // Giật dây: đầu nhìn theo ngón giữa, tay robot nhấc khi ngón cái / ngón út cao hơn đầu robot.
+    const middle = h.tips[2];
+    const clamp = (v, a) => Math.max(-a, Math.min(a, v));
+    robot.setLook(clamp(((middle.x - head.x) / width) * 2.2, 0.7), clamp(((middle.y - head.y) / height) * 1.6, 0.5));
+  } else {
+    robot.setLook(0, 0);
+    lastShape = null;
+  }
+
+  // Bàn phím ghi đè bàn tay
+  const keyDir = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
+  if (keyDir !== 0) move = keyDir * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1 : 0.45);
+  if (keys.has("KeyG")) lift = true;
+
+  robot.setMove(move);
+  robot.setLift(lift);
+  robot.update(dt, limits);
+
+  pad.position.x = robot.x;
+  const airborne = robot.root.position.y;
+  pad.scale.setScalar(1 - Math.min(0.35, airborne * 0.12));
+  ring.material.opacity = 0.75 - Math.min(0.4, airborne * 0.15);
+
+  renderer.render(scene, camera);
+
+  // Dây: hiện dần khi có tay, mờ dần khi mất tay
+  ctx.clearRect(0, 0, width, height);
+  stringAlpha += ((h.present ? 1 : 0) - stringAlpha) * (1 - Math.exp(-8 * dt));
+  if (h.present) lastTips = h.tips;
+  if (lastTips && stringAlpha > 0.02) {
+    const anchors = robot.attachPoints().map(toScreen);
+    drawStrings(ctx, lastTips, anchors, time, {
+      tension: Math.min(1, robot.liftY / 1.0),
+      alpha: stringAlpha,
+    });
+  }
+
+  // HUD
+  // Khung ngắm: rộng cố định, cao từ chân tới đỉnh đầu (bám theo khi robot bay lên hoặc bị nhấc).
+  const hips = robot.hips();
+  const headTop = robot.headTop();
+  const topY = Math.max(headTop.y, hips.y + 0.3) + 0.15;
+  const footY = Math.min(robot.root.position.y, hips.y - 0.9) - 0.05;
+  const top = toScreen(new THREE.Vector3(hips.x - 0.95, topY, 0));
+  const bottom = toScreen(new THREE.Vector3(hips.x + 0.95, footY, 0));
+  hud.update(dt, robot.state, {
+    left: top.x,
+    top: top.y,
+    right: bottom.x,
+    bottom: bottom.y,
+    headX: head.x,
+    headY: head.y + 6,
+  });
+}
+
+function loop() {
+  step(Math.min(clock.getDelta(), 1 / 20));
+  requestAnimationFrame(loop);
+}
+
+// Cho công cụ quay GIF (web/tools/quay_gif.py) và để thử trên console.
+// Chế độ ?quay=1: không tự chạy, công cụ gọi app.step(1/24) từng khung để GIF đều và lặp lại được.
+window.app = { robot, hud, keys, step, getHand: () => hand };
+
+const styleParam = params.get("kieu") || localStorage.getItem("kieu") || "mecha";
+robot
+  .load(STYLES[styleParam] ? styleParam : "mecha")
+  .then(() => {
+    hud.write("[ok] agent C03HJV75 online");
+    if (params.get("quay") !== "1") requestAnimationFrame(loop);
+    startHand().then(() => (window.app.ready = true));
+  })
+  .catch((err) => {
+    hud.write(`[err] cannot load robot: ${err.message}`);
+    console.error(err);
+  });

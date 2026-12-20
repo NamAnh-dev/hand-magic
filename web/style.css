@@ -1,0 +1,233 @@
+/* Một tông màu như video mẫu: nền tối, chữ cam, robot xanh tím. */
+:root {
+  --cam: #ff9a3c;
+  --cam-dam: #ff6a1a;
+  --do: #ff4d4d;
+  --xanh: #8fd3ff;
+  --chu: #e8e3da;
+  --mo: rgba(232, 227, 218, 0.55);
+  --font: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 40% 35%, #2a2b31 0%, #141518 55%, #08090b 100%);
+  color: var(--chu);
+  font-family: var(--font);
+}
+
+#webcam {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* lật gương cho giống soi gương */
+  filter: brightness(0.62) contrast(1.05) saturate(0.75);
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+#webcam.on {
+  opacity: 1;
+}
+
+#scene,
+#strings {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#strings {
+  pointer-events: none;
+  z-index: 5; /* dây và đầu ngón tay nằm trên cả terminal */
+}
+
+/* Khung ngắm 4 góc quanh robot */
+#robot-frame {
+  position: fixed;
+  pointer-events: none;
+  opacity: 0.85;
+}
+#robot-frame .c {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 0 solid var(--cam);
+}
+#robot-frame .tl { left: 0; top: 0; border-left-width: 2px; border-top-width: 2px; }
+#robot-frame .tr { right: 0; top: 0; border-right-width: 2px; border-top-width: 2px; }
+#robot-frame .bl { left: 0; bottom: 0; border-left-width: 2px; border-bottom-width: 2px; }
+#robot-frame .br { right: 0; bottom: 0; border-right-width: 2px; border-bottom-width: 2px; }
+
+/* Thẻ AGENT trên đầu robot */
+#agent-card {
+  position: fixed;
+  padding: 6px 12px;
+  border: 1.5px solid var(--cam);
+  background: rgba(10, 8, 6, 0.55);
+  color: var(--cam);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(255, 154, 60, 0.25), inset 0 0 10px rgba(255, 154, 60, 0.08);
+  transform: translate(-50%, -100%);
+  transition: border-color 0.2s;
+}
+#agent-card b {
+  color: #fff3e6;
+  font-weight: 700;
+}
+#agent-card.busy {
+  border-color: #ffd0a0;
+}
+#card-line {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#card-line line {
+  stroke: var(--cam);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+/* Terminal bên phải */
+#terminal {
+  position: fixed;
+  right: 3vw;
+  top: 9vh;
+  width: min(430px, 36vw);
+  max-height: 62vh;
+  padding: 10px 14px 12px;
+  background: rgba(8, 8, 10, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow: hidden;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+#terminal header {
+  color: var(--cam);
+  font-weight: 700;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 154, 60, 0.35);
+}
+#terminal .prompt {
+  color: var(--do);
+}
+#term-track {
+  color: var(--mo);
+}
+#term-track.ok {
+  color: var(--chu);
+}
+#term-status {
+  margin: 4px 0 8px;
+}
+#term-status .badge {
+  background: var(--do);
+  color: #170404;
+  font-weight: 700;
+  padding: 0 6px;
+}
+#term-status.busy .badge {
+  background: var(--cam);
+}
+#term-status .note {
+  color: var(--mo);
+}
+#term-log div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#term-log .num {
+  color: var(--cam);
+  margin-right: 8px;
+}
+#term-log .done {
+  color: var(--mo);
+}
+#term-log .new {
+  animation: appear 0.35s ease-out;
+}
+@keyframes appear {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Hướng dẫn (bấm H) */
+#help {
+  position: fixed;
+  left: 3vw;
+  bottom: 4vh;
+  width: min(460px, 44vw);
+  padding: 12px 16px;
+  background: rgba(8, 8, 10, 0.88);
+  border: 1px solid rgba(255, 154, 60, 0.5);
+  font-size: 13px;
+  line-height: 1.55;
+}
+#help h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--cam);
+}
+#help ul {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+#help p {
+  margin: 4px 0;
+}
+
+/* Vạch quét mờ kiểu màn hình CRT */
+#scanlines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.12) 2px 3px);
+  mix-blend-mode: multiply;
+}
+
+/* Glitch: vài dải ngang lệch màu chạy qua trong chốc lát */
+#glitch-bars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+#glitch-bars.on {
+  opacity: 1;
+  background:
+    linear-gradient(transparent 31%, rgba(255, 70, 70, 0.22) 31% 33%, transparent 33%),
+    linear-gradient(transparent 52%, rgba(80, 200, 255, 0.2) 52% 55%, transparent 55%),
+    linear-gradient(transparent 71%, rgba(255, 154, 60, 0.18) 71% 72%, transparent 72%);
+  animation: bars 0.12s steps(2) infinite;
+}
+@keyframes bars {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-9%); }
+  100% { transform: translateY(6%); }
+}
+#scene.glitch {
+  animation: split 0.1s steps(2) infinite;
+}
+@keyframes split {
+  0% { filter: drop-shadow(4px 0 0 rgba(255, 40, 90, 0.8)) drop-shadow(-4px 0 0 rgba(0, 220, 255, 0.8)); transform: translateX(3px); }
+  100% { filter: drop-shadow(-3px 0 0 rgba(255, 40, 90, 0.8)) drop-shadow(3px 0 0 rgba(0, 220, 255, 0.8)); transform: translateX(-4px); }
+}

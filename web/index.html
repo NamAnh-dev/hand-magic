@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hand Magic · Robot rối dây</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <!-- Lớp dưới cùng: webcam (lật gương). Không có webcam thì là nền tối. -->
+    <video id="webcam" autoplay playsinline muted></video>
+    <!-- Cảnh 3D: robot, sàn, ánh sáng (nền trong suốt) -->
+    <canvas id="scene"></canvas>
+    <!-- Dây cam nối ngón tay với robot -->
+    <canvas id="strings"></canvas>
+
+    <!-- Khung ngắm quanh robot và thẻ AGENT trên đầu -->
+    <div id="robot-frame"><span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span></div>
+    <div id="agent-card">
+      <div class="row">AGENT #: <b id="agent-id">C03HJV75</b></div>
+      <div class="row">STATUS: <b id="agent-status">IDLE</b></div>
+    </div>
+    <svg id="card-line"><line id="card-line-path" /></svg>
+
+    <!-- Cửa sổ terminal bên phải -->
+    <section id="terminal">
+      <header><span class="prompt">robot@hand-magic:~$</span> agent --watch</header>
+      <div id="term-track">[..] waiting for hand</div>
+      <div id="term-status"><span class="badge">status: idle</span> <span class="note">[awaiting instruction]</span></div>
+      <div id="term-log"></div>
+    </section>
+
+    <!-- Hướng dẫn: ẩn, bấm H để hiện -->
+    <section id="help" hidden>
+      <h2>Điều khiển</h2>
+      <p><b>Bàn tay</b> (giơ tay trước webcam):</p>
+      <ul>
+        <li>Đưa tay sang trái / phải: robot đi, đưa xa thì chạy</li>
+        <li>Hất tay lên: <b>xoè</b> = nhảy, <b>chữ V</b> = lộn, <b>một ngón</b> = xoay</li>
+        <li>Chụm ngón cái và trỏ: đấm</li>
+        <li>Nắm tay: dây nhấc robot lên (gồng)</li>
+        <li>Giơ ngón cái: like</li>
+      </ul>
+      <p><b>Bàn phím</b>: ← → đi (giữ Shift để chạy), Space nhảy, F lộn, R xoay, J đấm, G gồng, T like, W vẫy, D nhảy múa.</p>
+      <p>Không có webcam: chuột thay bàn tay, giữ chuột trái để gồng.</p>
+    </section>
+
+    <div id="scanlines"></div>
+    <div id="glitch-bars"></div>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
