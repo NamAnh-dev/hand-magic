@@ -242,7 +242,7 @@ export const STYLES = {
   },
 };
 
-export const DEFAULT_STYLE = "den_cam";
+export const DEFAULT_STYLE = "trang_cam";
 
 export function applyStyle(character, key) {
   const style = STYLES[key] || STYLES[DEFAULT_STYLE];

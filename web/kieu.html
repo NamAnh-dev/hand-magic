@@ -75,7 +75,7 @@
 
       const ch = await loadCharacter();
       scene.add(ch.model);
-      const kieu = q.get("kieu") || "den_cam";
+      const kieu = q.get("kieu") || "trang_cam";
       applyStyle(ch, kieu);
       document.getElementById("ten").textContent = STYLES[kieu].name;
 
