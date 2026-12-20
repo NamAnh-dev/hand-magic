@@ -26,6 +26,7 @@ START_X = 130.0
 FLAG_X = 850.0
 MAX_STEPS = 45 * FPS          # 45 giây
 MAX_LIVES = 3
+REEL_SPEED = 180.0            # pixel / giây: sau khi buộc lại dây, dây tự thu ngắn với tốc độ này
 MAX_CONTROL_SPEED = 600.0     # pixel / giây: tay giật nhanh hơn thì điểm điều khiển vẫn chỉ đi tới đây
 
 ROCK_RADIUS = 20.0
@@ -83,6 +84,7 @@ class PuppetWorld:
         self.robot = Robot(self.space, START_X, assist=assist)
         self.controls_target = self.robot.rest_controls()
         self.head_rest_y = self.robot.parts["dau"].body.position.y
+        self.rigged_step: int | None = None     # bước gần nhất buộc lại dây (để vẽ / ghi log)
         self.rocks_enabled = rocks
         self.rocks: list[Rock] = []
         self.next_rock_step = ROCK_FIRST
@@ -116,6 +118,7 @@ class PuppetWorld:
             return
         self.controls_target = [clamp_point(p) for p in points]
         self._move_controls()
+        self.robot.reel_in(REEL_SPEED / FPS)
         self._update_rocks()
         dt = 1.0 / (FPS * SUBSTEPS)
         for _ in range(SUBSTEPS):
@@ -125,6 +128,13 @@ class PuppetWorld:
             self._check_rock_hits(falling)
         self.steps += 1
         self._check_end()
+
+    def rig_strings(self, points: list[tuple[float, float]]) -> None:
+        """Buộc lại dây theo 5 đầu ngón tay (xem Robot.rig_strings). Gọi khi mới thấy tay hoặc bấm K."""
+        points = [clamp_point(p) for p in points]
+        self.robot.rig_strings(points)
+        self.controls_target = points
+        self.rigged_step = self.steps
 
     def _move_controls(self) -> None:
         """Điểm điều khiển là vật thể "kinematic": đặt vận tốc để trong 1/30 giây nó tới đúng chỗ cần tới.
@@ -233,9 +243,9 @@ class PuppetWorld:
         return min(max((torso_x - START_X) / (FLAG_X - START_X), 0.0), 1.0)
 
     def is_airborne(self) -> bool:
-        """Cả hai bàn chân đều rời đất (đang bay / nhảy)."""
+        """Cả hai bàn chân đều rời đất hẳn (đang bay / nhảy). Bước đi nhấc chân thấp thì không tính."""
         feet = [self.robot.parts[f"cang_chan_{s}"] for s in ("trai", "phai")]
-        return all(self._lowest_point(f) > f.shape.radius + 10 for f in feet)
+        return all(self._lowest_point(f) > f.shape.radius + 24 for f in feet)
 
     @staticmethod
     def _lowest_point(part) -> float:

@@ -97,6 +97,9 @@ class Robot:
         self.joint_springs: list[tuple[pymunk.DampedRotarySpring, float]] = []   # (lò xo, độ cứng tương đối)
         self._build_body(x)
         self.controls, self.strings, self.anchors = self._build_strings()
+        # Dáng đứng yên lúc vừa dựng: vị trí 5 điểm điều khiển.
+        self._rest_controls = [(c.position.x, c.position.y) for c in self.controls]
+        self.target_lengths = [s.max for s in self.strings]     # độ dài dây "chuẩn" mà dây tự thu về
 
     # ------------------------------------------------------------------
     # Dựng thân
@@ -181,7 +184,33 @@ class Robot:
 
     def rest_controls(self) -> list[tuple[float, float]]:
         """Vị trí 5 điểm điều khiển lúc vừa dựng robot (đứng yên, dây hơi chùng)."""
-        return [(c.position.x, c.position.y) for c in self.controls]
+        return list(self._rest_controls)
+
+    def rig_strings(self, points: list[tuple[float, float]]) -> None:
+        """Buộc lại dây vào 5 điểm mới (5 đầu ngón tay thật), như người cầm con rối nhấc lên.
+
+        - Điểm điều khiển nhảy ngay tới chỗ đầu ngón tay; dây tạm dài đúng bằng khoảng cách hiện tại
+          (không giật robot).
+        - Độ dài "chuẩn" của mỗi dây được tính sao cho: tay giữ nguyên dáng và độ cao này thì robot đứng
+          thẳng ở độ cao hiện tại, ngay dưới ngón giữa. Tức là "nhấc con rối tại chỗ": buộc dây xong robot
+          vẫn đứng trên đất, giơ tay cao hơn thì robot bay lên. Sau đó dây tự thu dần về độ dài chuẩn
+          (reel_in), kéo robot sang đứng dưới bàn tay.
+        """
+        middle_x = points[2][0]
+        torso_x = self.parts["than"].body.position.x
+        for i, (body, string) in enumerate(zip(self.controls, self.strings, strict=True)):
+            body.position = points[i]
+            body.velocity = (0, 0)
+            anchor_now = self.anchor_world(i)
+            # Chỗ buộc dây khi robot đã sang đứng dưới ngón giữa: giữ độ cao hiện tại, dời theo chiều ngang.
+            anchor_later = pymunk.Vec2d(anchor_now.x - torso_x + middle_x, anchor_now.y)
+            self.target_lengths[i] = (pymunk.Vec2d(*points[i]) - anchor_later).length + STRING_SLACK
+            string.max = max(self.target_lengths[i], self.string_length(i) + STRING_SLACK)
+
+    def reel_in(self, amount: float) -> None:
+        """Thu mỗi dây ngắn lại tối đa `amount` pixel, nhưng không ngắn hơn độ dài chuẩn."""
+        for string, target in zip(self.strings, self.target_lengths, strict=True):
+            string.max = max(target, string.max - amount)
 
     def anchor_world(self, index: int) -> pymunk.Vec2d:
         part, local = self.anchors[index]

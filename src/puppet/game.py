@@ -9,7 +9,8 @@ Chạy (từ thư mục hand-magic):
 
 Chuột + phím: chuột là thanh điều khiển (đưa lên cao thì robot bay lên), giữ A S D F G để kéo
 từng dây (tay trái, gối trái, đầu, gối phải, tay phải).
-Bằng tay: giơ tay phải trước webcam, lòng bàn tay hướng vào camera, thả lỏng rồi bấm K để hiệu chỉnh.
+Bằng tay: giơ tay phải trước webcam, lòng bàn tay hướng vào camera. Dây tự buộc vào 5 đầu ngón tay
+khi game thấy tay; bấm K để buộc lại (ví dụ khi đổi dáng tay).
 Phím chung: R = chơi lại lượt này, N = lượt mới, B = bật / tắt tự giữ thăng bằng (áp dụng từ lượt sau),
 Esc = thoát.
 """
@@ -19,7 +20,13 @@ from pathlib import Path
 
 import pygame
 
-from src.puppet.controls import HandMapper, ScriptedWalker, Smoother, mouse_points, offsets_from_center
+from src.puppet.controls import (
+    ScriptedWalker,
+    Smoother,
+    fingertips_on_screen,
+    mouse_points,
+    offsets_from_center,
+)
 from src.puppet.episodes import PuppetEpisode, finish_episode, record_step, save_episode
 from src.puppet.visuals import GROUND_Y, HEIGHT, WIDTH, PuppetRenderer, ViewInfo
 from src.puppet.world import FPS, SUCCESS, PuppetWorld
@@ -29,7 +36,8 @@ PULL_KEYS = [pygame.K_a, pygame.K_s, pygame.K_d, pygame.K_f, pygame.K_g]
 HINTS = {
     "chuot": "Chuột: thanh điều khiển · A S D F G: kéo dây tay trái, gối trái, đầu, gối phải, tay phải · "
              "R / N / B / Esc",
-    "tay": "Ngón cái, trỏ, giữa, áp út, út = dây tay trái, gối trái, đầu, gối phải, tay phải · K: hiệu chỉnh",
+    "tay": "Ngón cái, trỏ, giữa, áp út, út = dây tay trái, gối trái, đầu, gối phải, tay phải · "
+           "K: buộc lại dây",
     "code": "Người chơi code đi tới cờ và chạy nhanh khi thấy đá sắp rơi",
 }
 
@@ -60,32 +68,35 @@ class MouseControl:
 
 
 class HandControl:
+    """5 đầu ngón tay thật (webcam) = 5 điểm điều khiển dây.
+
+    Lần đầu thấy tay ở mỗi lượt (hoặc khi bấm K), dây được buộc lại vào đúng 5 đầu ngón tay
+    (world.rig_strings), rồi tự thu ngắn cho tới khi robot treo ngay dưới bàn tay.
+    """
+
     source = "tay"
 
     def __init__(self, camera_index: int):
         from src.puppet.hand_points import HandPoints  # chỉ cần OpenCV / MediaPipe khi chơi bằng tay
         self.hand = HandPoints(camera_index)
         self.hand.start()
-        self.mapper = None
         self.smoother = Smoother(alpha=0.5)
         self.last_points = None
-        self.calibrate_requested = False
+        self.rig_requested = True
 
     def reset(self, world: PuppetWorld) -> None:
-        rest = world.robot.rest_controls()
-        if self.mapper is None:                         # giữ hiệu chỉnh cũ qua các lượt
-            self.mapper = HandMapper(offsets_from_center(rest), rest[2][1])
         self.smoother = Smoother(alpha=0.5)
-        self.last_points = rest
+        self.last_points = world.robot.rest_controls()
+        self.rig_requested = True                       # lượt mới: buộc lại dây khi thấy tay
 
     def act(self, world: PuppetWorld):
         landmarks, _ = self.hand.latest()
         if landmarks is None:                           # mất tay: giữ nguyên dây như khung trước
             return self.last_points
-        if self.calibrate_requested or not self.mapper.calibrated:
-            self.mapper.calibrate(landmarks)            # lần đầu thấy tay thì tự hiệu chỉnh, bấm K để làm lại
-            self.calibrate_requested = False
-        self.last_points = self.smoother.update(self.mapper.points(landmarks))
+        self.last_points = self.smoother.update(fingertips_on_screen(landmarks))
+        if self.rig_requested:
+            world.rig_strings(self.last_points)
+            self.rig_requested = False
         return self.last_points
 
 
@@ -144,12 +155,12 @@ def main():
                 assist = 0.0 if assist > 0 else 1.0
                 view.hint = f"Tự giữ thăng bằng: {'BẬT' if assist > 0 else 'TẮT'} từ lượt sau (bấm R hoặc N)"
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_k and is_hand:
-                control.calibrate_requested = True
+                control.rig_requested = True           # buộc lại dây vào 5 đầu ngón tay hiện tại
 
         if is_hand:
             landmarks, view.camera_frame = control.hand.latest()
             view.hand_seen = landmarks is not None
-            view.calibrated = control.mapper is not None and control.mapper.calibrated
+            view.calibrated = not control.rig_requested
 
         view.countdown = None
         if countdown > 0:                              # đếm ngược: robot đứng yên, chưa ghi dữ liệu

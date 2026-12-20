@@ -6,12 +6,14 @@ import os
 import pytest
 
 from src.puppet.controls import (
-    HandMapper,
+    GROUND_SCREEN_Y,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
     ScriptedWalker,
     Smoother,
-    bar_position,
+    camera_view,
+    fingertips_on_screen,
     mouse_points,
-    offsets_from_center,
 )
 from src.puppet.episodes import (
     ACTION_NAMES,
@@ -170,37 +172,50 @@ def test_observation_matches_names_and_is_finite():
 # Bàn tay / chuột -> 5 điểm điều khiển
 # ---------------------------------------------------------------------------
 
-def test_hand_mapper_calibrated_rest_hand_gives_rest_controls():
-    world = PuppetWorld(seed=1, rocks=False)
-    rest = world.robot.rest_controls()
-    mapper = HandMapper(offsets_from_center(rest), rest[2][1])
+def test_screen_constants_match_the_renderer():
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    from src.puppet.visuals import GROUND_Y, HEIGHT, WIDTH
+
+    assert (SCREEN_WIDTH, SCREEN_HEIGHT, GROUND_SCREEN_Y) == (WIDTH, HEIGHT, GROUND_Y)
+
+
+def test_camera_view_covers_the_whole_screen():
+    width, height, left, top = camera_view()
+    assert left <= 0 and top <= 0
+    assert left + width >= SCREEN_WIDTH and top + height >= SCREEN_HEIGHT
+    assert width / height == pytest.approx(4 / 3, abs=0.01)
+
+
+def test_fingertips_map_to_matching_screen_positions():
     hand = make_hand(extended={"index": True, "middle": True, "ring": True, "pinky": True})
-    mapper.calibrate(hand)
-    points = mapper.points(hand)
-    bar_x = bar_position(hand)[0]
-    for (x, y), (rx, ry) in zip(points, rest, strict=True):
-        assert y == pytest.approx(ry)                      # độ cao đúng như lúc robot đứng yên
-        assert x - bar_x == pytest.approx(rx - rest[2][0])  # dáng ngang đúng như lúc robot đứng yên
+    points = fingertips_on_screen(hand)
+    width, height, left, top = camera_view()
+    middle_tip = hand[12]
+    assert points[2][0] == pytest.approx(middle_tip.x * width + left)
+    assert points[2][1] == pytest.approx(GROUND_SCREEN_Y - (middle_tip.y * height + top))
+    assert points[2][1] > points[0][1]                     # ngón giữa giơ cao hơn ngón cái
+    xs = [p[0] for p in points]
+    assert xs == sorted(xs)                                # trái sang phải: cái, trỏ, giữa, áp út, út
 
 
-def test_raising_a_finger_pulls_only_that_string_up():
+def test_rigging_to_far_fingers_then_robot_is_reeled_under_the_hand():
     world = PuppetWorld(seed=1, rocks=False)
     rest = world.robot.rest_controls()
-    mapper = HandMapper(offsets_from_center(rest), rest[2][1])
-    relaxed = make_hand(extended={"index": True, "middle": True, "ring": True, "pinky": True})
-    mapper.calibrate(relaxed)
-    before = mapper.points(relaxed)
-    curled_index = make_hand(extended={"middle": True, "ring": True, "pinky": True})
-    after = mapper.points(curled_index)
-    assert after[1][1] < before[1][1] - 20                # gập ngón trỏ: điểm của dây gối trái hạ xuống
-    for i in (0, 2, 3, 4):
-        assert after[i] == pytest.approx(before[i])
+    hand = [(x + 300, y + 60) for x, y in rest]            # tay ở xa bên phải, cao hơn
+    world.rig_strings(hand)
+    assert world.robot.controls[2].position.x == pytest.approx(hand[2][0])
+    run(world, hand, 150)                                  # 5 giây
+    torso_x = world.robot.parts["than"].body.position.x
+    assert abs(torso_x - hand[2][0]) < 40                  # robot đã được kéo về dưới bàn tay
+    for string, target in zip(world.robot.strings, world.robot.target_lengths, strict=True):
+        assert string.max == pytest.approx(target)
 
 
-def test_moving_the_hand_right_moves_the_bar_right():
-    hand = make_hand(extended={"middle": True})
-    moved = [type(p)(p.x + 0.2, p.y) for p in hand]
-    assert bar_position(moved)[0] > bar_position(hand)[0] + 100
+def test_rigging_with_rest_shape_keeps_rest_lengths():
+    world = PuppetWorld(seed=1, rocks=False)
+    before = list(world.robot.target_lengths)
+    world.rig_strings(world.robot.rest_controls())
+    assert world.robot.target_lengths == pytest.approx(before, abs=0.5)
 
 
 def test_smoother_moves_part_of_the_way():

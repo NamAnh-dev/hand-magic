@@ -37,12 +37,7 @@ class HandPoints:
             frame = cv2.flip(frame, 1)
             hands = self.tracker.detect(frame)
             landmarks = hands[0] if hands else None
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            if landmarks is not None:                     # vẽ 5 đầu ngón lên ảnh nhỏ cho người chơi dễ nhìn
-                height, width = rgb.shape[:2]
-                for tip in (4, 8, 12, 16, 20):
-                    center = (int(landmarks[tip].x * width), int(landmarks[tip].y * height))
-                    cv2.circle(rgb, center, 9, (53, 214, 232), -1)
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)     # ảnh này làm nền màn hình game
             with self.lock:
                 self.landmarks = landmarks
                 self.frame = rgb
