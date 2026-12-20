@@ -20,3 +20,13 @@ jobs:
       - run: pytest -q
         env:
           SDL_VIDEODRIVER: dummy   # test phần vẽ game mà không mở cửa sổ
+
+  # Bản web 3D (web/): test các hàm tính toán JavaScript bằng Node, không cần trình duyệt
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test web/tests
