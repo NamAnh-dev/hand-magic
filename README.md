@@ -7,9 +7,9 @@
 **In English:** A 2D physics runner (Pygame + pymunk) you can control with hand gestures (MediaPipe) or the keyboard.
 Every run is recorded as an episode in a simplified LeRobot layout, and a small PyTorch policy is trained with
 behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it. Relabeling the same states with consistent labels restores 100%, and a lower jump threshold (0.2–0.3) clears 95–100% of hard levels, so the policy "knows" when to jump but argmax waits too long. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
-Python, 79 tests, runs on CPU, with a Streamlit web demo.
+Python, 99 tests, runs on CPU, with a Streamlit web demo.
 
-**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 79 test (78 qua,
+**Trạng thái:** phần 1 của v2 xong (20/12/2026). Phần 2 "robot rối dây" đang làm (xem mục "Phần 2" gần cuối trang). Game, ghi dữ liệu, train và đo đều chạy được. 99 test (gồm cả phần 2;
 1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
 (30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
 
@@ -206,6 +206,42 @@ hành động và kết quả, không có ảnh. Thư mục `data/` không đư�
 2. Thử action chunking: dự đoán cả đoạn hành động sắp tới, xem có sửa được lỗi "nhảy muộn" khi dữ liệu thiếu nhất quán.
 3. Thử HG-DAgger với người thật: AI chơi, người giơ tay cầm lái lại khi thấy AI sắp hỏng, chỉ ghi đoạn người sửa.
 4. Quay GIF người chơi bằng tay thật qua webcam (GIF hiện tại là AI chơi, quay bằng `record_gif.py`).
+
+## Phần 2 (đang làm): robot rối dây điều khiển bằng 5 ngón tay
+
+![Robot giáp đỏ treo trên 5 sợi dây phát sáng, đang đi tới cờ và né đá rơi](reports/robot_roi.gif)
+
+Ý tưởng: bàn tay bạn là người giật dây, robot là con rối. Mỗi đầu ngón tay (MediaPipe) giữ một sợi dây:
+ngón cái → tay trái, ngón trỏ → gối trái, ngón giữa → đầu, ngón áp út → gối phải, ngón út → tay phải.
+Đưa cả bàn tay lên cao thì robot bay lên, sang ngang thì robot bị kéo đi, giơ / gập từng ngón thì nhấc / thả từng tay
+chân. Mục tiêu cuối: **AI học cách giật dây từ cách bạn giật dây**, rồi đấu 1 vs 1 với "bóng" của chính bạn.
+
+Đã có (giai đoạn 1, làm thử):
+
+- Thế giới vật lý pymunk: robot 9 bộ phận nối bằng khớp xoay có giới hạn góc; 5 dây là `SlideJoint` (chỉ kéo, không
+  đẩy, lực tối đa có giới hạn để mô phỏng không "nổ"); điểm điều khiển là vật thể kinematic, chạy tối đa 450 pixel / giây.
+- **Tự giữ thăng bằng** (bật / tắt được): lực nâng nhẹ ở thân + mô-men giữ thân thẳng (kiểu PD) + lò xo xoay ở khớp.
+  Tắt đi thì thả dây là robot sụp như rối thật. Đây sẽ là một biến trong thí nghiệm: người lo ý định, máy lo đứng vững.
+- Thử thách 1 "Tới cờ, né đá rơi": đá được báo trước 1 giây rồi mới rơi, trúng đầu / thân mất 1 trong 3 mạng, 45 giây.
+- Điều khiển bằng 5 ngón tay (hiệu chỉnh dáng nghỉ bằng phím K, lọc rung EMA), bằng chuột + phím A S D F G,
+  hoặc người chơi bằng code (đi tới cờ, chạy nhanh khi thấy đá sắp rơi: tới cờ 20/20 lượt thử).
+- Ghi episode kiểu LeRobot: 36 số quan sát (dáng robot so với thân, điểm điều khiển, viên đá gần nhất, khoảng cách tới cờ),
+  hành động là 10 số (toạ độ 5 điểm điều khiển).
+
+Chạy thử:
+
+```bash
+python -m src.puppet.game                       # chuột + phím
+python -m src.puppet.game --control tay         # 5 ngón tay qua webcam (giơ tay phải, thả lỏng, bấm K)
+python -m src.puppet.game --control code        # xem người chơi bằng code
+python -m src.puppet.game --assist 0            # tắt tự giữ thăng bằng
+python -m src.puppet.game --control tay --record data/puppet/tay_01   # vừa chơi vừa ghi demo
+python -m src.puppet.make_demos --count 20      # ghi 20 lượt của người chơi code
+python -m src.puppet.record_gif                 # quay lại GIF ở trên
+```
+
+Chưa có: AI học giật dây (giai đoạn 2), đấu 1 vs 1 (giai đoạn 3), số liệu với người thật. Thiết kế và các câu hỏi thí
+nghiệm ở `study_vi/ROBOT_ROI.md`.
 
 ## Phần 1: app hạt sáng bằng cử chỉ tay (v1)
 
