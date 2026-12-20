@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import torch
 
 from src.runner.demo_player import ScriptedPlayer
 from src.runner.episodes import Episode, play_episode
@@ -276,6 +277,8 @@ def main():
     parser = argparse.ArgumentParser(description="Đo số lượt làm mẫu so với % qua màn")
     parser.add_argument("--quick", action="store_true", help="chạy rất ít để thử (không ghi đè reports/)")
     args = parser.parse_args()
+    # Mạng rất nhỏ: chia cho nhiều luồng CPU tốn công phối hợp hơn là lợi (đo: 1 luồng nhanh gấp đôi)
+    torch.set_num_threads(1)
 
     if args.quick:
         settings = {"n_demos": [1, 5], "train_seeds": [0], "n_test": 5, "updates": 300,

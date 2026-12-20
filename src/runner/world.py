@@ -34,7 +34,6 @@ MAX_STEPS = 900          # 30 giây: quá thời gian này mà chưa tới đíc
 FALL_LIMIT = -40.0       # chân nhân vật thấp hơn mức này = đã rơi xuống hố
 
 GROUND = 1               # collision_type của mặt đất
-SPIKE = 2                # collision_type của gai
 
 # Các kiểu kết thúc một lượt chơi
 SUCCESS = "qua_man"
@@ -68,7 +67,7 @@ class RunnerWorld:
         self.steps = 0
         self.outcome: str | None = None
         self._add_ground()
-        self.spike_shapes = [self._add_spike(o) for o in level.obstacles if o.kind == "spike"]
+        self.spikes = [o for o in level.obstacles if o.kind == "spike"]
         start_x = START_X + random.Random(seed).uniform(-start_jitter, start_jitter)
         self.body, self.shape = self._add_player(start_x)
 
@@ -93,15 +92,6 @@ class RunnerWorld:
             box.friction = 0.0
             box.collision_type = GROUND
             self.space.add(box)
-
-    def _add_spike(self, obstacle: Obstacle) -> pymunk.Shape:
-        """Gai là hình chữ nhật "cảm biến": không đẩy nhân vật ra, chỉ để biết có chạm hay không."""
-        x0, x1, h = obstacle.x, obstacle.end, obstacle.height
-        shape = pymunk.Poly(self.space.static_body, [(x0, 0), (x1, 0), (x1, h), (x0, h)])
-        shape.sensor = True
-        shape.collision_type = SPIKE
-        self.space.add(shape)
-        return shape
 
     def _add_player(self, x: float) -> tuple[pymunk.Body, pymunk.Shape]:
         # moment = vô cùng: nhân vật không bị lật nghiêng
@@ -144,12 +134,18 @@ class RunnerWorld:
         return False
 
     def touching_spike(self) -> bool:
-        box = self.shape.bb
-        return any(box.intersects(spike.bb) for spike in self.spike_shapes)
+        """Hình chữ nhật của nhân vật có chồng lên hình chữ nhật của khối gai nào không.
+
+        Gai không cần là vật thể trong pymunk (gai không đẩy ai ra, chạm là thua luôn), nên tự so toạ độ:
+        vừa đơn giản vừa nhanh hơn nhiều so với hỏi pymunk ở mỗi bước vật lý.
+        """
+        back, front, bottom = self.back, self.front, self.bottom
+        return any(back <= s.end and s.x <= front and bottom <= s.height for s in self.spikes)
 
     def upcoming_obstacles(self, count: int = 2) -> list[Obstacle]:
         """Các vật cản chưa vượt qua hết (mép phải còn ở phía trước lưng nhân vật)."""
-        ahead = [o for o in self.level.obstacles if o.end > self.back]
+        back = self.back
+        ahead = [o for o in self.level.obstacles if o.end > back]
         return ahead[:count]
 
     # ------------------------------------------------------------------
@@ -191,7 +187,8 @@ class RunnerWorld:
 
     def obstacles_passed(self) -> int:
         """Số vật cản đã vượt qua hết (lưng nhân vật đã qua mép phải)."""
-        return sum(1 for o in self.level.obstacles if o.end <= self.back)
+        back = self.back
+        return sum(1 for o in self.level.obstacles if o.end <= back)
 
     def progress(self) -> float:
         """Đã đi được bao nhiêu phần đường (0..1)."""

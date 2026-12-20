@@ -22,12 +22,14 @@ from src.runner.demo_player import ScriptedPlayer
 from src.runner.episodes import Episode, finish_episode, save_episode
 from src.runner.level import make_level
 from src.runner.world import (
-    ACTION_NAMES,
     FELL,
     FPS,
     HIT_SPIKE,
+    JUMP,
     PLAYER_HEIGHT,
     PLAYER_WIDTH,
+    RUN,
+    STAND,
     SUCCESS,
     TIMEOUT,
     RunnerWorld,
@@ -46,6 +48,8 @@ SPIKE_COLOR = (230, 70, 70)
 PLAYER_COLOR = (90, 180, 255)
 FLAG = (250, 220, 90)
 WHITE = (240, 240, 240)
+
+ACTION_LABELS = {STAND: "đứng", RUN: "chạy", JUMP: "nhảy"}
 
 OUTCOME_TEXT = {
     SUCCESS: "Qua màn!",
@@ -232,7 +236,7 @@ def main():
                 world, episode = new_round(seed, args.kind)
                 countdown, result_timer = COUNTDOWN_FRAMES, 0
 
-        hud = [f"Màn {seed} ({args.kind}) | điều khiển: {args.control} | hành động: {ACTION_NAMES[action]}",
+        hud = [f"Màn {seed} ({args.kind}) | điều khiển: {args.control} | hành động: {ACTION_LABELS[action]}",
                f"Đã vượt {world.obstacles_passed()}/{len(world.level.obstacles)} vật cản",
                f"Đã ghi {saved} lượt" if args.record else "Không ghi (thêm --record <thư mục> để ghi)",
                "R: chơi lại   N: màn khác   Esc: thoát"]
