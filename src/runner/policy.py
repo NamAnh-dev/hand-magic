@@ -81,6 +81,17 @@ def accuracy(model: PolicyNet, x: np.ndarray, y: np.ndarray) -> float:
     return float((predicted == y).mean())
 
 
+def choose_with_threshold(probabilities: torch.Tensor, jump_threshold: float) -> torch.Tensor:
+    """Nhảy khi xác suất nhảy >= ngưỡng; nếu không thì chọn giữa đứng và chạy cái nào cao hơn.
+
+    Argmax thì nhảy khi xác suất nhảy cao nhất trong 3 hành động (gần như là vượt 50% khi xác suất đứng
+    gần 0). Hạ ngưỡng xuống thì AI nhảy sớm hơn.
+    """
+    jump = probabilities[:, JUMP] >= jump_threshold
+    stand_or_run = probabilities[:, [STAND, RUN]].argmax(dim=1)     # vị trí 0, 1 trùng mã STAND = 0, RUN = 1
+    return torch.where(jump, torch.full_like(stand_or_run, JUMP), stand_or_run)
+
+
 class PolicyPlayer:
     """Cho mạng nơ-ron tự chơi.
 
@@ -88,9 +99,11 @@ class PolicyPlayer:
     sample = True:  bốc thăm hành động theo xác suất mạng đưa ra (giống người làm mẫu lúc nhảy sớm lúc muộn).
     """
 
-    def __init__(self, model: PolicyNet, sample: bool = False, seed: int = 0):
+    def __init__(self, model: PolicyNet, sample: bool = False, seed: int = 0,
+                 jump_threshold: float | None = None):
         self.model = model
         self.sample = sample
+        self.jump_threshold = jump_threshold                  # có thì chọn bằng ngưỡng nhảy thay argmax
         self.generator = torch.Generator().manual_seed(seed)
         self.last_probabilities: list[float] | None = None   # để game hiện khung "AI đang nghĩ"
 
@@ -102,18 +115,9 @@ class PolicyPlayer:
         self.last_probabilities = probabilities[0].tolist()
         if self.sample:
             return int(torch.multinomial(probabilities, 1, generator=self.generator).item())
+        if self.jump_threshold is not None:
+            return int(choose_with_threshold(probabilities, self.jump_threshold).item())
         return int(scores.argmax(dim=1).item())
-
-
-def choose_with_threshold(probabilities: torch.Tensor, jump_threshold: float) -> torch.Tensor:
-    """Nhảy khi xác suất nhảy >= ngưỡng; nếu không thì chọn giữa đứng và chạy cái nào cao hơn.
-
-    Argmax thì nhảy khi xác suất nhảy cao nhất trong 3 hành động (gần như là vượt 50% khi xác suất đứng
-    gần 0). Hạ ngưỡng xuống thì AI nhảy sớm hơn.
-    """
-    jump = probabilities[:, JUMP] >= jump_threshold
-    stand_or_run = probabilities[:, [STAND, RUN]].argmax(dim=1)     # vị trí 0, 1 trùng mã STAND = 0, RUN = 1
-    return torch.where(jump, torch.full_like(stand_or_run, JUMP), stand_or_run)
 
 
 def play_many(model: PolicyNet, level_seeds: list[int], level_kind: str = "thuong",

@@ -15,6 +15,7 @@ Mọi thứ vẽ bằng code (hình chữ nhật, tam giác, hình tròn), khôn
 import math
 import random
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pygame
 
@@ -90,6 +91,31 @@ class ViewInfo:
 # ---------------------------------------------------------------------------
 # Hàm nhỏ (thuần, test được)
 # ---------------------------------------------------------------------------
+
+FONT_NAMES = "segoeui,arial,dejavusans,notosans,liberationsans"   # đều có đủ chữ tiếng Việt có dấu
+
+
+def find_font_path(bold: bool = False) -> str | None:
+    """Tìm một font vẽ được tiếng Việt. Font mặc định của Pygame thiếu các chữ như "ạ", "ằ", "ở".
+
+    Thứ tự: font của máy (Windows có Segoe UI; Linux có DejaVu Sans nếu cài gói fonts-dejavu-core),
+    rồi tới DejaVu Sans đi kèm matplotlib nếu có. Không tìm thấy thì trả về None (dùng font mặc định).
+    """
+    path = pygame.font.match_font(FONT_NAMES, bold=bold)
+    if path:
+        return path
+    try:
+        import matplotlib
+    except ImportError:
+        return None
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    candidate = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / name
+    return str(candidate) if candidate.exists() else None
+
+
+def load_font(size: int, bold: bool = False) -> pygame.font.Font:
+    return pygame.font.Font(find_font_path(bold), size)
+
 
 def ease_out_back(t: float) -> float:
     """Đi từ 0 tới 1, vượt quá một chút rồi quay về (hiệu ứng "nảy" khi bảng kết quả hiện ra)."""
@@ -215,13 +241,13 @@ class Renderer:
         pygame.font.init()
         self.surface = surface
         self.fonts = {
-            "small": pygame.font.SysFont("segoeui,arial", 14),
-            "body": pygame.font.SysFont("segoeui,arial", 17),
-            "bold": pygame.font.SysFont("segoeui,arial", 17, bold=True),
-            "head": pygame.font.SysFont("segoeui,arial", 24, bold=True),
-            "banner": pygame.font.SysFont("segoeui,arial", 42, bold=True),
-            "title": pygame.font.SysFont("segoeui,arial", 58, bold=True),
-            "huge": pygame.font.SysFont("segoeui,arial", 96, bold=True),
+            "small": load_font(14),
+            "body": load_font(17),
+            "bold": load_font(17, bold=True),
+            "head": load_font(24, bold=True),
+            "banner": load_font(42, bold=True),
+            "title": load_font(58, bold=True),
+            "huge": load_font(96, bold=True),
         }
         self.frame = 0
         self.particles = ParticleSystem()
