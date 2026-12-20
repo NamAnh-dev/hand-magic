@@ -1,9 +1,13 @@
 // Vẽ dây cam nối 5 đầu ngón tay với 5 điểm trên robot.
-// Giống video mẫu: mỗi ngón tỏa ra một bó sợi mảnh, cong, võng xuống và phát sáng.
+// Giống video mẫu: mỗi ngón tỏa ra một bó sợi mảnh, cong, võng xuống và phát sáng (màu theo bảng màu).
 
 const FIBERS = 6; // số sợi trong một bó
 
-export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1 } = {}) {
+// color: màu nhấn {r, g, b} (0..255), lấy theo bảng màu của robot.
+export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1, color = { r: 255, g: 154, b: 60 } } = {}) {
+  const { r, g, b } = color;
+  // Pha thêm trắng để sợi sáng hơn ở giữa bó
+  const light = (k) => `${Math.round(r + (255 - r) * k)}, ${Math.round(g + (255 - g) * k)}, ${Math.round(b + (255 - b) * k)}`;
   ctx.save();
   ctx.globalCompositeOperation = "lighter"; // sợi chồng lên nhau thì sáng hơn
   ctx.lineCap = "round";
@@ -32,7 +36,7 @@ export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1 }
       const ey = end.y + ny * side * 10;
 
       // Lớp sáng mờ bên dưới
-      ctx.strokeStyle = `rgba(255, 120, 30, ${0.05 * alpha})`;
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.05 * alpha})`;
       ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
@@ -40,7 +44,7 @@ export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1 }
       ctx.stroke();
 
       // Sợi chính mảnh
-      ctx.strokeStyle = `rgba(255, ${150 + Math.round(40 * Math.abs(side))}, 60, ${0.42 * alpha})`;
+      ctx.strokeStyle = `rgba(${light(0.25 * Math.abs(side))}, ${0.42 * alpha})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
@@ -49,7 +53,7 @@ export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1 }
     }
 
     // Điểm buộc trên robot
-    ctx.fillStyle = `rgba(255, 160, 70, ${0.9 * alpha})`;
+    ctx.fillStyle = `rgba(${light(0.1)}, ${0.9 * alpha})`;
     ctx.beginPath();
     ctx.arc(end.x, end.y, 2.5, 0, Math.PI * 2);
     ctx.fill();
@@ -60,8 +64,8 @@ export function drawStrings(ctx, tips, anchors, time, { tension = 0, alpha = 1 }
   for (const tip of tips) {
     const glow = ctx.createRadialGradient(tip.x, tip.y, 0, tip.x, tip.y, 14);
     glow.addColorStop(0, `rgba(255, 255, 255, ${0.9 * alpha})`);
-    glow.addColorStop(0.35, `rgba(255, 220, 180, ${0.35 * alpha})`);
-    glow.addColorStop(1, "rgba(255, 160, 80, 0)");
+    glow.addColorStop(0.35, `rgba(${light(0.6)}, ${0.35 * alpha})`);
+    glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(tip.x, tip.y, 14, 0, Math.PI * 2);

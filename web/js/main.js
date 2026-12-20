@@ -35,7 +35,7 @@ key.position.set(-4, 7, 8);
 key.castShadow = true;
 key.shadow.mapSize.set(1024, 1024);
 scene.add(key);
-const rimOrange = new THREE.DirectionalLight(0xff8a30, 2.5);
+const rimOrange = new THREE.DirectionalLight(0xff8a30, 2.5); // đổi màu theo bảng màu (xem setAccent)
 rimOrange.position.set(6, 4, -6);
 scene.add(rimOrange);
 const rimBlue = new THREE.DirectionalLight(0x5aa0ff, 2.0);
@@ -46,11 +46,11 @@ scene.add(rimBlue);
 const pad = new THREE.Group();
 const ring = new THREE.Mesh(
   new THREE.RingGeometry(0.95, 1.02, 64),
-  new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
 );
 const ring2 = new THREE.Mesh(
   new THREE.RingGeometry(1.25, 1.27, 64),
-  new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
 );
 const shadow = new THREE.Mesh(
   new THREE.CircleGeometry(0.95, 48),
@@ -90,6 +90,25 @@ resize();
 function toScreen(v) {
   const p = v.clone().project(camera);
   return { x: (p.x * 0.5 + 0.5) * width, y: (-p.y * 0.5 + 0.5) * height };
+}
+
+// ---------- Màu nhấn theo bảng màu ----------
+// Dây, thẻ AGENT, terminal và vòng bệ dưới chân cùng một màu với đường viền của robot.
+let accent = { r: 79, g: 230, b: 255 };
+function setAccent(hex) {
+  const c = new THREE.Color(hex);
+  accent = { r: Math.round(c.r * 255), g: Math.round(c.g * 255), b: Math.round(c.b * 255) };
+  const root = document.documentElement.style;
+  root.setProperty("--nhan", `#${c.getHexString()}`);
+  root.setProperty("--nhan-rgb", `${accent.r}, ${accent.g}, ${accent.b}`);
+  ring.material.color.copy(c);
+  ring2.material.color.copy(c);
+  rimOrange.color.copy(c); // đèn viền phía sau cũng theo màu nhấn, để mép robot không ánh cam khi dùng tông cyan
+}
+
+function useStyle(key) {
+  robot.setStyle(key);
+  setAccent(STYLES[key].accent);
 }
 
 // ---------- Robot, bàn tay, HUD ----------
@@ -150,7 +169,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (STYLE_KEYS[e.code] && robot.character) {
-    robot.setStyle(STYLE_KEYS[e.code]);
+    useStyle(STYLE_KEYS[e.code]);
     localStorage.setItem("kieu", STYLE_KEYS[e.code]);
     hud.write(`style -> ${STYLES[STYLE_KEYS[e.code]].name}`);
     hud.glitch(200);
@@ -245,6 +264,7 @@ function step(dt) {
     drawStrings(ctx, lastTips, anchors, time, {
       tension: Math.min(1, robot.liftY / 1.0),
       alpha: stringAlpha,
+      color: accent,
     });
   }
 
@@ -279,6 +299,7 @@ const styleParam = params.get("kieu") || localStorage.getItem("kieu") || DEFAULT
 robot
   .load(STYLES[styleParam] ? styleParam : DEFAULT_STYLE)
   .then(() => {
+    setAccent(STYLES[robot.style].accent);
     hud.write("[ok] agent C03HJV75 online");
     if (params.get("quay") !== "1") requestAnimationFrame(loop);
     startHand().then(() => (window.app.ready = true));

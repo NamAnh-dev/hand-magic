@@ -178,6 +178,7 @@ const metal = (color, extra = {}) =>
 export const STYLES = {
   trang_xanh: {
     name: "Trắng cyan",
+    accent: 0x4fe6ff, // màu dây, HUD, terminal
     shell: () =>
       decorate(
         new THREE.MeshPhysicalMaterial({
@@ -194,6 +195,7 @@ export const STYLES = {
   },
   trang_cam: {
     name: "Trắng cam",
+    accent: 0xff9a3c, // màu dây, HUD, terminal
     shell: () =>
       decorate(
         new THREE.MeshPhysicalMaterial({
@@ -210,6 +212,7 @@ export const STYLES = {
   },
   xanh_dem: {
     name: "Xanh đêm",
+    accent: 0x4fe6ff, // màu dây, HUD, terminal
     shell: () =>
       decorate(metal(0x2b2f86, { roughness: 0.28 }), {
         rim: { color: 0x7fa8ff, strength: 0.45 },
@@ -220,6 +223,7 @@ export const STYLES = {
   },
   den_cam: {
     name: "Đen nhám cam",
+    accent: 0xff9a3c, // màu dây, HUD, terminal
     shell: () =>
       decorate(
         new THREE.MeshPhysicalMaterial({
@@ -236,6 +240,7 @@ export const STYLES = {
   },
   hologram: {
     name: "Hologram",
+    accent: 0x7fe8ff, // màu dây, HUD, terminal
     shell: () =>
       decorate(
         new THREE.MeshStandardMaterial({
