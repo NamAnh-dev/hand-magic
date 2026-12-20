@@ -7,9 +7,9 @@
 **In English:** A 2D physics runner (Pygame + pymunk) you can control with hand gestures (MediaPipe) or the keyboard.
 Every run is recorded as an episode in a simplified LeRobot layout, and a small PyTorch policy is trained with
 behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it. Relabeling the same states with consistent labels restores 100%, and a lower jump threshold (0.2–0.3) clears 95–100% of hard levels, so the policy "knows" when to jump but argmax waits too long. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
-Python, 74 tests, runs on CPU.
+Python, 79 tests, runs on CPU, with a Streamlit web demo.
 
-**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 74 test (73 qua,
+**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 79 test (78 qua,
 1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
 (30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
 
@@ -67,6 +67,19 @@ Những điều đo được:
 
 Số liệu đầy đủ (từng seed, từng kiểu thua): `reports/ket_qua.md` và các file CSV trong `reports/`.
 Chạy lại: `python -m src.runner.experiment` (khoảng 20 phút trên CPU; chạy hai lần ra số giống hệt nhau).
+
+## Demo web: tự dạy AI ngay trên trình duyệt
+
+`app/streamlit_app.py` (link chạy thật sẽ thêm khi đưa lên Streamlit Community Cloud). Chọn người làm mẫu (nhất quán,
+hơi lệch, lúc sớm lúc muộn), số lượt làm mẫu và cách AI chọn hành động (argmax hoặc ngưỡng nhảy 0,25). App dạy mạng
+nơ-ron vài giây trên CPU, đo nhanh trên 30 màn thường + 30 màn lạ chưa thấy, rồi cho xem AI chơi một màn kèm biểu đồ
+"AI nghĩ gì": xác suất nhảy ở từng bước, tô xanh lúc đang ở trong cửa sổ an toàn, chấm trắng lúc AI bật nhảy. Nhìn
+biểu đồ là thấy AI học từ người làm mẫu lúc sớm lúc muộn nhảy muộn ra sao, và hạ ngưỡng thì sửa được thế nào.
+Bản web không dùng webcam; muốn tự làm mẫu bằng tay thì chạy game trên máy.
+
+```powershell
+python -m streamlit run app/streamlit_app.py
+```
 
 ## Cách hoạt động
 
@@ -161,8 +174,10 @@ khoảng 30 ms nhận diện tay), nên rất có thể AI học từ tay sẽ d
 | `src/runner/game.py` | Cửa sổ Pygame: ai điều khiển, khi nào ghi dữ liệu. |
 | `src/runner/visuals.py` | Toàn bộ phần vẽ: nền, nhân vật, hiệu ứng, bảng thông tin, màn hình đầu, bảng kết quả. |
 | `src/runner/record_gif.py` | Quay GIF không cần mở cửa sổ, ghép hai AI cùng một màn để so sánh. |
+| `src/runner/replay.py` | Cho AI chơi một màn, vừa quay GIF vừa ghi xác suất từng bước (cho app web). |
+| `app/streamlit_app.py` | App web: tự dạy AI, xem AI chơi và "AI nghĩ gì", xem kết quả đầy đủ. |
 | `src/gestures.py`, `src/tracker.py` | Từ v1: 21 điểm bàn tay → cử chỉ; bọc MediaPipe. |
-| `tests/` | 74 test pytest, không cần webcam, không mở cửa sổ. |
+| `tests/` | 79 test pytest, không cần webcam, không mở cửa sổ. |
 
 ## An toàn và riêng tư
 
