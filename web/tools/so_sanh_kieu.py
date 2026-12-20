@@ -13,7 +13,12 @@ from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
 KIEU = ["trang_cam", "xanh_dem", "den_cam", "hologram"]
-TEN_KIEU = {"trang_cam": "1. Trang cam", "xanh_dem": "2. Xanh dem", "den_cam": "3. Den nham cam", "hologram": "4. Hologram"}
+TEN_KIEU = {
+    "trang_cam": "1. Trang cam",
+    "xanh_dem": "2. Xanh dem",
+    "den_cam": "3. Den nham cam",
+    "hologram": "4. Hologram",
+}
 # (động tác, giây trong clip, tên hiện trên ảnh)
 TU_THE = [("dung", 1.0, "dung"), ("chay", 0.25, "chay"), ("lon_sau", 1.05, "lon sau")]
 W, H = 480, 600

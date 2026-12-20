@@ -81,7 +81,8 @@ def main():
             t = i / FPS
             x, y, down = hand_at(t)
             page.evaluate(
-                "([x, y, down]) => { const h = app.getHand(); h.pos = {x: x * innerWidth, y: y * innerHeight}; h.down = down; }",
+                "([x, y, down]) => { const h = app.getHand();"
+                " h.pos = {x: x * innerWidth, y: y * innerHeight}; h.down = down; }",
                 [x, y, down],
             )
             for when, name in EVENTS:
@@ -99,7 +100,9 @@ def main():
     small = [f.resize(size, Image.LANCZOS) for f in frames[::GIF_EVERY]]
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    small[0].save(out, save_all=True, append_images=small[1:], duration=int(1000 * GIF_EVERY / FPS), loop=0, optimize=True)
+    small[0].save(
+        out, save_all=True, append_images=small[1:], duration=int(1000 * GIF_EVERY / FPS), loop=0, optimize=True
+    )
     print("đã lưu", out, f"({out.stat().st_size / 1e6:.1f} MB, {len(small)} khung)")
 
     if args.sheet:
