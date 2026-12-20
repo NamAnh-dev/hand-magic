@@ -394,6 +394,8 @@ class Renderer:
         self._draw_spikes(world, camera_x, shake_y)
         self._draw_finish(world, camera_x, shake_y)
         self._draw_particles(camera_x, shake_y)
+        if view.mode == "ai" and world.outcome is None and not view.title_screen:
+            self._draw_sensors(world, camera_x, shake_y)
         if world.outcome not in (HIT_SPIKE, FELL):
             self._draw_player(world, camera_x, shake_y, view)
         self._draw_popups(camera_x, shake_y)
@@ -541,6 +543,18 @@ class Renderer:
         flag = [(x - 20, y - 120), (x + 14, y - 112 + wave), (x - 20, y - 102)]
         pygame.draw.polygon(self.surface, GOLD, flag)
         self.text("ĐÍCH", "small", GOLD, (x, y - 126), "midbottom")
+
+    def _draw_sensors(self, world: RunnerWorld, camera_x: float, shake_y: float) -> None:
+        """Tia cảm biến: AI "nhìn thấy" khoảng cách tới 2 vật cản sắp tới (nằm trong 12 số quan sát)."""
+        eye = self.to_screen(world.front, world.bottom + PLAYER_HEIGHT * 0.65, camera_x, shake_y)
+        for i, obstacle in enumerate(world.upcoming_obstacles(2)):
+            distance = obstacle.x - world.front
+            if distance < 0 or distance > 600:
+                continue
+            target = self.to_screen(obstacle.x, max(obstacle.height, 4) / 2, camera_x, shake_y)
+            dashed_line(self.surface, mix(VIOLET, NIGHT, 0.35 + 0.3 * i), eye, target)
+            self.text(f"{distance:.0f} px", "small", mix(VIOLET, WHITE, 0.4 - 0.2 * i),
+                      ((eye[0] + target[0]) // 2, (eye[1] + target[1]) // 2 - 4), "midbottom", shadow=False)
 
     def _draw_popups(self, camera_x: float, shake_y: float) -> None:
         for popup in self.popups:
@@ -699,6 +713,9 @@ class Renderer:
             pygame.draw.rect(self.surface, fill_color, filled, border_radius=6)
             if action == chosen:
                 pygame.draw.rect(self.surface, WHITE, track.inflate(4, 4), width=1, border_radius=7)
+            if action == JUMP:      # vạch 50%: chọn bằng argmax thì chỉ nhảy khi thanh vàng vượt vạch này
+                half = track.left + track.width // 2
+                pygame.draw.line(self.surface, WHITE, (half, track.top - 3), (half, track.bottom + 2), 2)
             self.text(f"{p:.0%}", "small", label_color, (box.right - 12, y), "topright", shadow=False)
         self.text(f"Chọn: {ACTION_LABELS[chosen].upper()}", "bold", WHITE, (box.left + 14, box.bottom - 28),
                   shadow=False)
@@ -772,6 +789,16 @@ class Renderer:
         if (self.frame // 20) % 2 == 0:
             self.text(hint, "bold", GOLD, pill.center, "center", shadow=False)
         self.text("Bàn phím: giữ → chạy, Space nhảy", "small", MUTED, (WIDTH // 2, HEIGHT - 10), "midbottom")
+
+
+def dashed_line(surface: pygame.Surface, color: tuple, start: tuple, end: tuple, dash: int = 5) -> None:
+    """Đường chấm chấm: vẽ xen kẽ một đoạn, bỏ một đoạn, mỗi đoạn dài `dash` pixel."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    pieces = max(1, int(math.hypot(dx, dy) // dash))
+    for k in range(0, pieces, 2):
+        a = (start[0] + dx * k / pieces, start[1] + dy * k / pieces)
+        b = (start[0] + dx * (k + 1) / pieces, start[1] + dy * (k + 1) / pieces)
+        pygame.draw.line(surface, color, a, b, 1)
 
 
 def draw_hand_icon(surface: pygame.Surface, kind: str, center: tuple[int, int], color: tuple) -> None:

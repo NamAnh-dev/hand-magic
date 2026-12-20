@@ -82,8 +82,10 @@ Người làm mẫu ──► game (pymunk) ──► episode: (12 số quan sá
   Có ba kiểu: `chuan` (luôn nhảy giữa cửa sổ), `hoi_lech`, `giong_nguoi` (lúc sớm lúc muộn trong cả cửa sổ).
 - **DAgger:** cho AI tự chơi, người chơi code chấm lại hành động đúng ở đúng những tình huống AI gặp, train lại.
 - **Đồ hoạ:** vẽ hoàn toàn bằng code, kiểu "neural arcade": nền nhiều lớp (sao, mạng nơ-ron mờ, dãy nhà), nhân vật có
-  hoạt ảnh, bụi, mảnh vỡ, rung màn hình. Khung "AI đang quyết định" hiện xác suất thật của mạng ở từng bước, dải xanh
-  là cửa sổ nhảy an toàn (bật / tắt bằng phím C). Phần vẽ nằm riêng trong `visuals.py`, không đụng tới vật lý.
+  hoạt ảnh, bụi, mảnh vỡ, rung màn hình. Khi AI chơi: khung "AI đang quyết định" hiện xác suất thật của mạng ở từng
+  bước, có vạch 50% trên thanh "nhảy" (argmax chỉ nhảy khi vượt vạch), và tia chấm chấm cho thấy AI đang "nhìn" khoảng
+  cách tới 2 vật cản nào. Dải xanh là cửa sổ nhảy an toàn (bật / tắt bằng phím C). Phần vẽ nằm riêng trong
+  `visuals.py`, không đụng tới vật lý.
 
 Giải thích chi tiết (công thức cửa sổ nhảy, vì sao AI nhảy muộn, lỗi tích luỹ): `study_vi/DOC_TRUOC.md`, phần B.
 
