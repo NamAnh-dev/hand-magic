@@ -1,13 +1,13 @@
 # Hand Magic ✨ – điều khiển hạt sáng bằng cử chỉ tay
 
 > Ứng dụng Python dùng webcam để nhận diện bàn tay (MediaPipe), phân loại 4 cử chỉ
-> và biến chúng thành hiệu ứng hạt sáng. Có chế độ **đo độ chính xác trên người thật**.
+> và biến chúng thành hiệu ứng hạt sáng. Có chế độ đo độ chính xác trên người thật.
 
 **In English:** A webcam app that tracks hands with MediaPipe, classifies 4 gestures with geometric rules and turns them into particle effects (about 30 ms per frame on the dev machine). It has a measurement mode to evaluate gesture accuracy and latency on real people; that study has not been run yet. Python, 32 tests.
 
-**Trạng thái:** bản 0.2, viết hoàn toàn bằng Python. Đã kiểm tra: model MediaPipe tải và chạy được
+**Trạng thái:** bản 0.2. Đã kiểm tra: model MediaPipe tải và chạy được
 (khoảng 30 ms mỗi khung hình trên máy phát triển), 32 test đều qua, `ruff` không báo lỗi.
-**Chưa thử với webcam và tay thật**, nên chưa có số độ chính xác.
+Chưa thử với webcam và tay thật, nên chưa có số độ chính xác.
 
 | Cử chỉ | Hiệu ứng |
 | --- | --- |
@@ -35,7 +35,7 @@ Webcam ──► tracker.py ──► 21 điểm / bàn tay ──► gestures.p
                                                         └──► evaluation.py (khi bấm t) ──► results/*.csv
 ```
 
-Điểm đáng chú ý: mọi khoảng cách đều được **chia cho kích thước bàn tay**, nên tay ở gần hay xa camera
+Mọi khoảng cách đều được chia cho kích thước bàn tay, nên tay ở gần hay xa camera
 thì cử chỉ vẫn được nhận như nhau (có test kiểm tra điều này).
 
 ## Chạy thử
@@ -47,7 +47,7 @@ python -m src.app
 ```
 
 Lần đầu chạy sẽ tự tải model nhận diện tay (khoảng 8 MB) vào `models/`.
-Cửa sổ webcam hiện lên. Phím tắt: **t** = bắt đầu đo độ chính xác (dùng một tay), **q** hoặc nút X = thoát.
+Cửa sổ webcam hiện lên. Phím tắt: t = bắt đầu đo độ chính xác (dùng một tay), q hoặc nút X = thoát.
 
 Đo cho nhiều người (mỗi người một mã ẩn danh), rồi gộp kết quả:
 
@@ -92,9 +92,9 @@ File CSV kết quả chỉ chứa mã người thử ẩn danh, cử chỉ và �
 
 ## Bước tiếp theo
 
-1. Mời 5–10 người chưa từng thử, mỗi người chạy một buổi đo (phím **t**) với mã ẩn danh riêng.
+1. Mời 5–10 người chưa từng thử, mỗi người chạy một buổi đo (phím t) với mã ẩn danh riêng.
 2. `python -m src.report`: độ chính xác theo cử chỉ và theo người, bảng nhầm lẫn, độ trễ trung vị.
-3. Xem cử chỉ nào hay bị nhầm với cử chỉ nào, vì sao, chỉnh ngưỡng rồi đo lại **trên người mới**.
+3. Xem cử chỉ nào hay bị nhầm với cử chỉ nào, vì sao, chỉnh ngưỡng rồi đo lại trên người mới.
 4. Thay luật bằng một model nhỏ học từ 21 điểm, so với luật trên người chưa thấy.
 
 ## Giấy phép
