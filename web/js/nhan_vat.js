@@ -8,21 +8,25 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 
 export const HEIGHT = 2.7; // chiều cao nhân vật trong cảnh
 
-// Tên file động tác (trong web/models/) → có lặp lại không
+// Tên file động tác (trong web/models/), có lặp lại không, và đoạn giữ lại (giây) nếu cần cắt.
+// Đoạn cắt chọn theo số đo độ cao hông + độ cử động của từng clip (xem NGHIEN_CUU..._2026-12-20.md mục 11):
+// bỏ phần đứng chờ ở đầu và phần hồi lại dài ở cuối, chỉ giữ chuẩn bị ngắn → diễn chính → tiếp đất.
 export const CLIPS = {
   dung: { file: "dung.fbx", loop: true },
   di: { file: "di.fbx", loop: true },
   chay: { file: "chay.fbx", loop: true },
-  nhay: { file: "nhay.fbx" },
-  lon_sau: { file: "lon_sau.fbx" },
-  lon_truoc: { file: "lon_truoc.fbx" },
-  xoay: { file: "xoay.fbx" },
+  nhay: { file: "nhay.fbx", trim: [0.25, 1.65] }, // nhún 0,2–0,5 · bay 0,6–1,2 · tiếp đất 1,3
+  lon_sau: { file: "lon_sau.fbx", trim: [0.15, 1.75] }, // nhún 0,2–0,5 · lộn 0,7–1,2 · tiếp đất 1,3
+  lon_truoc: { file: "lon_truoc.fbx", trim: [0.3, 1.67] }, // lấy đà 0,3–0,5 · lộn 0,6–1,3
+  xoay: { file: "xoay.fbx", trim: [1.0, 3.0] }, // 1 giây đầu chỉ đứng chuẩn bị; xoay đá 1,2–2,6
   dam: { file: "dam.fbx" },
   vay: { file: "vay.fbx" },
-  like: { file: "like.fbx" },
+  like: { file: "like.fbx", trim: [0.4, 2.9] },
   mua: { file: "nhay_mua.fbx", loop: true },
   treo: { file: "treo.fbx", loop: true },
 };
+
+const CLIP_FPS = 30; // file Mixamo tải về ở 30 khung/giây
 
 // Bỏ phần di chuyển ngang của hông trong clip (giữ độ cao), để code tự lo vị trí robot.
 // Nếu không, robot lộn xong sẽ "trôi" sang chỗ khác rồi giật về chỗ cũ.
@@ -54,7 +58,11 @@ export async function loadCharacter(base = "models/") {
   await Promise.all(
     Object.entries(CLIPS).map(async ([name, info]) => {
       const anim = await loader.loadAsync(base + info.file);
-      const clip = anim.animations[0];
+      let clip = anim.animations[0];
+      if (info.trim) {
+        const [start, end] = info.trim;
+        clip = THREE.AnimationUtils.subclip(clip, name, Math.round(start * CLIP_FPS), Math.round(end * CLIP_FPS), CLIP_FPS);
+      }
       clip.name = name;
       clips[name] = keepInPlace(clip);
     }),

@@ -2,7 +2,11 @@
 // hoặc chuột giả làm bàn tay khi không có webcam.
 //
 // Kết quả mỗi khung hình (toạ độ điểm ảnh trên màn hình):
-//   { present, points[21], tips[5], palm, size, shape }
+//   { present, points[21], tips[5], gesture: {points, palm, size, shape}, sampleTime, fresh }
+// Hai bộ lọc riêng (theo góp ý của ChatGPT):
+//   - points / tips: lọc mượt để vẽ dây (ít rung)
+//   - gesture: lọc nhạy để nhận cử chỉ (ít trễ)
+// sampleTime: lúc chụp khung (giây, theo performance.now); fresh: khung này có mẫu tay mới không.
 
 import { FINGER_TIPS, palmCenter, palmSize, handShape, OneEuroFilter } from "./gestures.js";
 
@@ -17,8 +21,10 @@ export class WebcamHand {
     this.landmarker = null;
     this.lastVideoTime = -1;
     this.result = { present: false };
-    // 21 điểm × 2 toạ độ = 42 bộ lọc làm mượt
-    this.filters = Array.from({ length: 42 }, () => new OneEuroFilter());
+    // 21 điểm × 2 toạ độ = 42 bộ lọc cho mỗi loại. Tham số tính theo toạ độ 0..1 của khung webcam.
+    this.visualFilters = Array.from({ length: 42 }, () => new OneEuroFilter({ minCutoff: 1.2, beta: 0.8 }));
+    this.gestureFilters = Array.from({ length: 42 }, () => new OneEuroFilter({ minCutoff: 3.0, beta: 2.0 }));
+    this.detectMs = []; // thời gian mỗi lần nhận tay (để đo hiệu năng)
   }
 
   async start() {
@@ -52,27 +58,27 @@ export class WebcamHand {
     };
   }
 
-  update(time, width, height) {
-    if (!this.landmarker || this.video.readyState < 2) return this.result;
-    if (this.video.currentTime === this.lastVideoTime) return this.result;
+  update(width, height) {
+    if (!this.landmarker || this.video.readyState < 2) return { ...this.result, fresh: false };
+    if (this.video.currentTime === this.lastVideoTime) return { ...this.result, fresh: false };
     this.lastVideoTime = this.video.currentTime;
 
-    const out = this.landmarker.detectForVideo(this.video, performance.now());
+    const now = performance.now();
+    const out = this.landmarker.detectForVideo(this.video, now);
+    this.lastDetectMs = performance.now() - now;
+    const time = now / 1000;
+
     if (!out.landmarks || out.landmarks.length === 0) {
-      this.filters.forEach((f) => f.reset());
+      this.visualFilters.forEach((f) => f.reset());
+      this.gestureFilters.forEach((f) => f.reset());
       this.result = { present: false };
-      return this.result;
+      return { ...this.result, fresh: true };
     }
     const raw = out.landmarks[0];
-    const points = raw.map((p, i) => {
-      const smooth = {
-        x: this.filters[i * 2].filter(p.x, time),
-        y: this.filters[i * 2 + 1].filter(p.y, time),
-      };
-      return this.toScreen(smooth, width, height);
-    });
-    this.result = describe(points);
-    return this.result;
+    const smoothWith = (filters) =>
+      raw.map((p, i) => this.toScreen({ x: filters[i * 2].filter(p.x, time), y: filters[i * 2 + 1].filter(p.y, time) }, width, height));
+    this.result = describe(smoothWith(this.visualFilters), smoothWith(this.gestureFilters), time);
+    return { ...this.result, fresh: true };
   }
 }
 
@@ -91,8 +97,9 @@ export class MouseHand {
 
   async start() {}
 
-  update(time) {
-    if (!this.pos) return { present: false };
+  update() {
+    const time = performance.now() / 1000;
+    if (!this.pos) return { present: false, fresh: true };
     this.curl += ((this.down ? 1 : 0) - this.curl) * 0.25;
     const { x, y } = this.pos;
     const s = 70; // cỡ bàn tay giả (điểm ảnh)
@@ -113,19 +120,24 @@ export class MouseHand {
       }
     }
     // Chuột không có "hình dạng tay" thật: giữ chuột trái là nắm, còn lại là xoè.
-    const result = describe(points);
-    result.shape = this.down ? "nam" : "xoe";
+    const result = describe(points, points, time);
+    result.gesture.shape = this.down ? "nam" : "xoe";
+    result.fresh = true;
     return result;
   }
 }
 
-function describe(points) {
+function describe(points, gesturePoints, sampleTime) {
   return {
     present: true,
     points,
     tips: FINGER_TIPS.map((i) => points[i]),
-    palm: palmCenter(points),
-    size: palmSize(points),
-    shape: handShape(points),
+    sampleTime,
+    gesture: {
+      points: gesturePoints,
+      palm: palmCenter(gesturePoints),
+      size: palmSize(gesturePoints),
+      shape: handShape(gesturePoints),
+    },
   };
 }

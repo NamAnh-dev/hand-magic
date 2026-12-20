@@ -7,6 +7,7 @@ import { STYLES, DEFAULT_STYLE, shaderTime } from "./nhan_vat.js";
 import { WebcamHand, MouseHand } from "./hand.js";
 import { FlickDetector, commandFromHand, handTilt } from "./gestures.js";
 import { drawStrings } from "./strings.js";
+import { HandPredictor, PerfMeter } from "./motion.js";
 import { Hud } from "./hud.js";
 
 const params = new URLSearchParams(location.search);
@@ -163,6 +164,11 @@ const STYLE_KEYS = {
   Digit5: "hologram",
 };
 addEventListener("keydown", (e) => {
+  if (e.code === "KeyP") {
+    perfShown = !perfShown;
+    perfBox.hidden = !perfShown;
+    return;
+  }
   if (e.code === "KeyH") {
     const help = document.getElementById("help");
     help.hidden = !help.hidden;
@@ -182,6 +188,26 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => keys.clear());
 
+// ---------- Đo hiệu năng (phím P) ----------
+const perf = new PerfMeter(180);
+const perfBox = document.getElementById("perf");
+let perfShown = false;
+let perfTimer = 0;
+let lastFrameAt = null;
+const predictor = new HandPredictor(); // đoán vị trí ngón tay giữa hai khung webcam
+
+function showPerf() {
+  const f = perf.stats("frame");
+  const d = perf.stats("detect");
+  const s = perf.stats("step");
+  const slow = (perf.samples.frame || []).filter((ms) => ms > 25).length;
+  perfBox.textContent =
+    `vẽ: ${f.p50 ? (1000 / f.p50).toFixed(0) : "-"} khung/giây · khung chậm (>25 ms): ${slow}/${f.count}\n` +
+    `mỗi khung: p50 ${f.p50.toFixed(1)} · p95 ${f.p95.toFixed(1)} · max ${f.max.toFixed(0)} ms\n` +
+    `nhận tay: p50 ${d.p50.toFixed(1)} · p95 ${d.p95.toFixed(1)} · max ${d.max.toFixed(0)} ms (${d.count} lần)\n` +
+    `tính + vẽ 3D: p50 ${s.p50.toFixed(1)} · p95 ${s.p95.toFixed(1)} ms`;
+}
+
 // ---------- Vòng lặp ----------
 const clock = new THREE.Clock();
 let present = false;
@@ -192,10 +218,18 @@ let stringAlpha = 0;
 // Một bước mô phỏng + vẽ. dt: số giây trôi qua kể từ bước trước.
 let time = 0;
 function step(dt) {
+  const stepStart = performance.now();
+  if (lastFrameAt !== null) perf.add("frame", stepStart - lastFrameAt);
+  lastFrameAt = stepStart;
   time += dt;
   shaderTime.value = time;
 
-  const h = hand ? hand.update(time, width, height) : { present: false };
+  const h = hand ? hand.update(width, height) : { present: false };
+  if (h.fresh && hand.lastDetectMs !== undefined && hand.mode === "tay") perf.add("detect", hand.lastDetectMs);
+  // Mẫu tay mới (30 lần/giây) đưa vào bộ đoán; lúc vẽ (60 lần/giây) lấy vị trí đoán.
+  if (h.present && h.fresh) predictor.add(h.sampleTime, h.tips);
+  if (!h.present) predictor.reset();
+  const tips = h.present ? predictor.at(performance.now() / 1000) || h.tips : null;
   if (h.present !== present) {
     present = h.present;
     hud.setTracking(present, hand && hand.mode);
@@ -203,6 +237,7 @@ function step(dt) {
       hud.write(hand && hand.mode === "chuot" ? "[..] mouse lost" : "[!!] hand lost -> idle");
       hud.glitch(320);
       flick.reset();
+      predictor.reset();
     } else {
       hud.write(hand.mode === "chuot" ? "[ok] mouse tracked" : "[ok] hand tracked");
       hud.glitch(140);
@@ -216,22 +251,24 @@ function step(dt) {
   let move = 0;
   let lift = false;
   if (h.present) {
-    const flicked = flick.update(time, h.palm.y, h.size);
+    // Cử chỉ dùng bộ lọc nhạy; chỉ xét khi có mẫu mới để thời gian đo vận tốc là lúc chụp khung thật.
+    const g = h.gesture;
+    const flicked = h.fresh ? flick.update(h.sampleTime, g.palm.y, g.size) : false;
     const cmd = commandFromHand({
-      shape: h.shape,
+      shape: g.shape,
       flick: flicked,
-      tilt: hand.mode === "tay" ? handTilt(h.points) : null,
-      palmX: h.palm.x / width,
+      tilt: hand.mode === "tay" ? handTilt(g.points) : null,
+      palmX: g.palm.x / width,
       robotX: robotScreen.x / width,
       lastShape,
     });
     move = cmd.move;
     lift = cmd.lift;
     if (cmd.action) robot.play(cmd.action);
-    lastShape = h.shape;
+    lastShape = g.shape;
 
-    // Giật dây: đầu nhìn theo ngón giữa, tay robot nhấc khi ngón cái / ngón út cao hơn đầu robot.
-    const middle = h.tips[2];
+    // Giật dây: đầu nhìn theo ngón giữa.
+    const middle = tips[2];
     const clamp = (v, a) => Math.max(-a, Math.min(a, v));
     robot.setLook(clamp(((middle.x - head.x) / width) * 2.2, 0.7), clamp(((middle.y - head.y) / height) * 1.6, 0.5));
   } else {
@@ -258,7 +295,7 @@ function step(dt) {
   // Dây: hiện dần khi có tay, mờ dần khi mất tay
   ctx.clearRect(0, 0, width, height);
   stringAlpha += ((h.present ? 1 : 0) - stringAlpha) * (1 - Math.exp(-8 * dt));
-  if (h.present) lastTips = h.tips;
+  if (h.present) lastTips = tips;
   if (lastTips && stringAlpha > 0.02) {
     const anchors = robot.attachPoints().map(toScreen);
     drawStrings(ctx, lastTips, anchors, time, {
@@ -284,6 +321,13 @@ function step(dt) {
     headX: head.x,
     headY: head.y + 6,
   });
+
+  perf.add("step", performance.now() - stepStart);
+  perfTimer += dt;
+  if (perfShown && perfTimer > 0.25) {
+    perfTimer = 0;
+    showPerf();
+  }
 }
 
 function loop() {

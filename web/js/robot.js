@@ -9,20 +9,23 @@
 
 import * as THREE from "three";
 import { loadCharacter, applyStyle, HEIGHT } from "./nhan_vat.js";
+import { decideAction } from "./motion.js";
 
 const WALK_SPEED = 1.5;
 const RUN_SPEED = 4.0;
 
-// Lệnh → clip nào, phát nhanh hơn bao nhiêu, trạng thái hiện trên HUD.
+// Lệnh → clip nào, phát nhanh bao nhiêu, trạng thái trên HUD, độ ưu tiên (cao thì được ngắt động tác thấp),
+// và được di chuyển bao nhiêu phần tốc độ trong lúc diễn (đi lại không bao giờ bị khoá hẳn).
+// Thời lượng sau khi cắt + tăng tốc: nhảy ~1,0 s, lộn ~1,1 s, xoay đá ~1,25 s, đấm ~0,7 s.
 const MOVES = {
-  nhay: { clip: "nhay", speed: 1.15, state: "nhay" },
-  lon: { clip: "lon_sau", speed: 1.25, state: "lon" },
-  lon_truoc: { clip: "lon_truoc", speed: 1.2, state: "lon" },
-  xoay: { clip: "xoay", speed: 1.15, state: "xoay" },
-  dam: { clip: "dam", speed: 1.2, state: "dam" },
-  like: { clip: "like", speed: 1.3, state: "like" },
-  vay: { clip: "vay", speed: 1.0, state: "vay", duration: 1.6 }, // clip vẫy chỉ 0,5 giây nên cho lặp 3 lần
-  mua: { clip: "mua", speed: 1.0, state: "mua", duration: 4 },
+  nhay: { clip: "nhay", speed: 1.4, state: "nhay", priority: 2, moveFactor: 1 },
+  lon: { clip: "lon_sau", speed: 1.4, state: "lon", priority: 3, moveFactor: 0.5 },
+  lon_truoc: { clip: "lon_truoc", speed: 1.25, state: "lon", priority: 3, moveFactor: 0.5 },
+  xoay: { clip: "xoay", speed: 1.6, state: "xoay", priority: 3, moveFactor: 0.5 },
+  dam: { clip: "dam", speed: 1.3, state: "dam", priority: 2, moveFactor: 0.4 },
+  like: { clip: "like", speed: 1.6, state: "like", priority: 1, moveFactor: 0.5 },
+  vay: { clip: "vay", speed: 1.0, state: "vay", priority: 1, moveFactor: 0.5, duration: 1.6 }, // clip 0,5 s, lặp 3 lần
+  mua: { clip: "mua", speed: 1.0, state: "mua", priority: 0, moveFactor: 0.3, duration: 4 },
 };
 
 // Đưa một giá trị về đích theo kiểu giảm chấn mũ (không phụ thuộc tốc độ khung hình).
@@ -102,16 +105,31 @@ export class Robot {
     this.headLook.pitch = pitch;
   }
 
-  // Bắt đầu một động tác một lần. Đang làm động tác khác thì bỏ qua (trừ khi động tác cũ sắp xong).
+  // Yêu cầu một động tác một lần. Đang diễn động tác khác thì: ngắt ngay nếu động tác mới quan trọng hơn
+  // hoặc động tác cũ đã qua phần chính; nếu không thì để chờ (chỉ giữ lệnh mới nhất).
   play(name) {
     const move = MOVES[name];
     if (!move || !this.actions[move.clip]) return false;
-    if (this.shot && this.shot.t < 0.8) return false;
     if (this.lift) return false; // đang bị dây nhấc thì không làm động tác khác
 
-    if (this.shot) this.shot.action.fadeOut(0.2);
+    const current = this.shot ? { priority: this.shot.move.priority, progress: this.shot.t } : null;
+    if (decideAction(current, move) === "queue") {
+      this.pending = name;
+      return false;
+    }
+    this.pending = null;
+    this.start(name, move);
+    return true;
+  }
+
+  start(name, move) {
     const action = this.actions[move.clip];
+    if (this.shot && this.shot.action !== action) {
+      this.shot.action.fadeOut(0.15); // động tác cũ mờ dần trong lúc động tác mới hiện lên
+      this.emit("move-end", { name: this.shot.move.state });
+    }
     action.reset();
+    action.fadeIn(0.15);
     action.setLoop(move.duration ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
     action.clampWhenFinished = true;
     action.timeScale = move.speed;
@@ -120,7 +138,6 @@ export class Robot {
     const duration = move.duration || action.getClip().duration / move.speed;
     this.shot = { name, move, action, duration, t: 0 };
     this.emit("move-start", { name: move.state, duration });
-    return true;
   }
 
   get state() {
@@ -137,10 +154,10 @@ export class Robot {
     if (!this.mixer) return;
     this.clock = (this.clock || 0) + dt;
 
-    // --- Di chuyển ngang ---
-    const busy = this.shot && this.shot.move.state !== "nhay"; // lộn, đấm...: đứng tại chỗ mà diễn
+    // --- Di chuyển ngang (không bao giờ khoá hẳn: lúc diễn động tác chỉ đi chậm lại) ---
+    const factor = this.lift ? 0 : this.shot ? this.shot.move.moveFactor : 1;
     const speed = Math.abs(this.move) > 0.75 ? RUN_SPEED : WALK_SPEED;
-    const targetVx = this.lift || busy ? 0 : this.move * speed * Math.min(1, Math.abs(this.move) / 0.75 + 0.2);
+    const targetVx = factor * this.move * speed * Math.min(1, Math.abs(this.move) / 0.75 + 0.2);
     this.vx = damp(this.vx, targetVx, 5, dt);
     this.x += this.vx * dt;
     if (this.x < limits.min || this.x > limits.max) {
@@ -152,6 +169,16 @@ export class Robot {
     // --- Quay mặt: đi thì quay nghiêng 3/4 về hướng đi, đứng thì quay ra camera ---
     const targetYaw = Math.abs(this.vx) > 0.3 ? Math.sign(this.vx) * 1.1 : 0;
     this.facing.rotation.y = damp(this.facing.rotation.y, targetYaw, 6, dt);
+
+    // Bị dây nhấc thì dừng động tác đang diễn
+    if (this.lift && this.shot) {
+      this.shot.action.fadeOut(0.2);
+      this.emit("move-end", { name: this.shot.move.state });
+      this.shot = null;
+      this.pending = null;
+    }
+    // Lệnh đang chờ: làm ngay khi được phép
+    if (this.pending) this.play(this.pending);
 
     // --- Động tác một lần: hiện dần, giữ, rồi mờ dần ---
     if (this.shot) {
