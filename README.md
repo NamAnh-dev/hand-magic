@@ -270,7 +270,7 @@ Những gì đã làm, theo thứ tự tác động (có rà soát cùng ChatGPT
 
 ```bash
 python web/tools/chay_web.py        # rồi mở http://localhost:8506 bằng Chrome / Edge, cho phép camera
-node --test web/tests               # 34 test các hàm tính toán (cử chỉ, độ gập ngón, đoán vị trí tay, ngắt động tác)
+node --test web/tests/*.test.mjs    # 34 test các hàm tính toán (cử chỉ, độ gập ngón, đoán vị trí tay, ngắt động tác)
 ```
 
 Phím: ← → đi (Shift chạy), Space nhảy, F / B lộn sau / trước, R xoay, J đấm, T like, W vẫy, D nhảy múa, G bị nhấc
