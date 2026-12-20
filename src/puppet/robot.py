@@ -33,13 +33,15 @@ STRING_SLACK = 6.0        # dây dài hơn khoảng cách lúc đứng yên mộ
 STRING_MAX_FORCE = 9000.0
 BAR_HEIGHT = 150.0        # lúc đứng yên, các điểm điều khiển cao hơn đỉnh đầu bấy nhiêu pixel
 
-# Kích thước (pixel) và khối lượng các bộ phận. SIZE phóng to cả con robot cho dễ nhìn.
-SIZE = 1.4
-TORSO_W, TORSO_H, TORSO_MASS = 52.0 * SIZE, 56.0 * SIZE, 3.0
-HEAD_W, HEAD_H, HEAD_MASS = 40.0 * SIZE, 34.0 * SIZE, 1.0
-UPPER_ARM, FOREARM, ARM_RADIUS, ARM_MASS = 30.0 * SIZE, 28.0 * SIZE, 7.0 * SIZE, 0.4
-THIGH, SHIN, LEG_RADIUS, LEG_MASS = 34.0 * SIZE, 34.0 * SIZE, 8.0 * SIZE, 0.8
-HIP_Y = THIGH + SHIN + 2.0   # độ cao khớp hông khi đứng thẳng (đáy bàn chân cao hơn đất 2 pixel)
+# Kích thước (pixel) và khối lượng các bộ phận. Tỉ lệ lấy theo hình vẽ robot (src/puppet/art/):
+# robot cao khoảng 1/3 màn chơi, tay dài tới giữa đùi, chân dài hơn thân.
+TORSO_W, TORSO_H, TORSO_MASS = 38.0, 54.0, 3.0
+HEAD_W, HEAD_H, HEAD_MASS = 37.0, 32.0, 1.0
+UPPER_ARM, FOREARM, ARM_RADIUS, ARM_MASS = 32.0, 43.0, 6.0, 0.4
+THIGH, SHIN, LEG_RADIUS, LEG_MASS = 45.0, 46.0, 7.0, 0.8
+SHOULDER_X, SHOULDER_UP = 20.0, 17.0   # vai cách tâm thân: sang ngang, lên trên
+HIP_X, HIP_DOWN = 9.0, 23.0            # hông cách tâm thân: sang ngang, xuống dưới
+HIP_Y = THIGH + SHIN + LEG_RADIUS + 2.0   # độ cao khớp hông khi đứng thẳng (đáy bàn chân cao hơn đất 2 pixel)
 
 # "Tự giữ thăng bằng" (assist = 1 là bật hết, 0 là tắt hẳn: con rối mềm oặt như rối thật)
 LIFT_SHARE = 0.35         # lực nâng thân = 35% trọng lượng cả con robot
@@ -92,7 +94,7 @@ class Robot:
         self.space = space
         self.assist = assist
         self.parts: dict[str, Part] = {}
-        self.joint_springs: list[pymunk.DampedRotarySpring] = []
+        self.joint_springs: list[tuple[pymunk.DampedRotarySpring, float]] = []   # (lò xo, độ cứng tương đối)
         self._build_body(x)
         self.controls, self.strings, self.anchors = self._build_strings()
 
@@ -101,43 +103,50 @@ class Robot:
     # ------------------------------------------------------------------
 
     def _build_body(self, x: float) -> None:
-        torso_y = HIP_Y + TORSO_H / 2 - 4 * SIZE
-        torso = _box_part(self.space, "than", (x, torso_y), TORSO_W, TORSO_H, TORSO_MASS, radius=16.0)
-        head_y = torso_y + TORSO_H / 2 + HEAD_H / 2 + 2
-        head = _box_part(self.space, "dau", (x, head_y), HEAD_W, HEAD_H, HEAD_MASS, radius=14.0)
+        torso_y = HIP_Y + HIP_DOWN
+        torso = _box_part(self.space, "than", (x, torso_y), TORSO_W, TORSO_H, TORSO_MASS, radius=10.0)
+        neck_y = torso_y + TORSO_H / 2
+        head_center = (x, neck_y + HEAD_H / 2 + 1)
+        head = _box_part(self.space, "dau", head_center, HEAD_W, HEAD_H, HEAD_MASS, radius=10.0)
         self.parts.update(than=torso, dau=head)
-        self._pivot(torso, head, (x, torso_y + TORSO_H / 2), limit=0.35, spring=False)
+        self._pivot(torso, head, (x, neck_y), limit=0.35)   # cổ không lò xo: đầu lắc lư
 
-        shoulder_y = torso_y + TORSO_H / 2 - 8 * SIZE
         for side, sign in (("trai", -1), ("phai", 1)):
-            shoulder = (x + sign * (TORSO_W / 2 + 2), shoulder_y)
-            elbow = (shoulder[0], shoulder_y - UPPER_ARM)
+            shoulder = (x + sign * SHOULDER_X, torso_y + SHOULDER_UP)
+            elbow = (shoulder[0], shoulder[1] - UPPER_ARM)
             hand = (shoulder[0], elbow[1] - FOREARM)
             upper = _limb_part(self.space, f"canh_tay_{side}", shoulder, elbow, ARM_RADIUS, ARM_MASS)
             lower = _limb_part(self.space, f"cang_tay_{side}", elbow, hand, ARM_RADIUS, ARM_MASS)
             self.parts.update({upper.name: upper, lower.name: lower})
-            self._pivot(torso, upper, shoulder, limit=math.pi, spring=False)   # vai xoay gần như tự do
-            self._pivot(upper, lower, elbow, limit=2.4, spring=True)
+            # Vai xoay gần như tự do, lò xo rất yếu: tay đung đưa theo dây rồi từ từ buông xuôi.
+            self._pivot(torso, upper, shoulder, limit=math.pi, stiffness=0.05)
+            # Khuỷu hơi gập vào trong (bàn tay hướng về giữa bụng) cho dáng tự nhiên, lò xo yếu để tay mềm.
+            self._pivot(upper, lower, elbow, limit=2.4, stiffness=0.12, bend=-sign * 0.2)
 
-            hip = (x + sign * 13 * SIZE, HIP_Y)
+            hip = (x + sign * HIP_X, HIP_Y)
             knee = (hip[0], HIP_Y - THIGH)
-            foot = (hip[0], knee[1] - SHIN + LEG_RADIUS)
+            foot = (hip[0], knee[1] - SHIN)                 # tâm bàn chân; đáy bàn chân thấp hơn LEG_RADIUS
             thigh = _limb_part(self.space, f"dui_{side}", hip, knee, LEG_RADIUS, LEG_MASS)
             shin = _limb_part(self.space, f"cang_chan_{side}", knee, foot, LEG_RADIUS, LEG_MASS)
             shin.shape.friction = 1.2      # bàn chân bám đất hơn
             self.parts.update({thigh.name: thigh, shin.name: shin})
-            self._pivot(torso, thigh, hip, limit=1.9, spring=True)
-            self._pivot(thigh, shin, knee, limit=2.2, spring=True)
+            self._pivot(torso, thigh, hip, limit=1.9, stiffness=0.6)      # chân cứng hơn tay để đứng được
+            self._pivot(thigh, shin, knee, limit=2.2, stiffness=0.7)
 
-    def _pivot(self, a: Part, b: Part, point, limit: float, spring: bool) -> None:
-        """Khớp xoay giữa 2 bộ phận, giới hạn góc ±limit, có thể thêm lò xo xoay giữ dáng đứng."""
+    def _pivot(self, a: Part, b: Part, point, limit: float,
+               stiffness: float = 0.0, bend: float = 0.0) -> None:
+        """Khớp xoay giữa 2 bộ phận, giới hạn góc ±limit.
+
+        stiffness > 0: thêm lò xo xoay (độ cứng = stiffness x JOINT_STIFFNESS khi bật tự giữ thăng bằng),
+        kéo khớp về góc "nghỉ" = góc lúc dựng + bend (radian).
+        """
         self.space.add(pymunk.PivotJoint(a.body, b.body, point))
         rest = b.body.angle - a.body.angle
         self.space.add(pymunk.RotaryLimitJoint(a.body, b.body, rest - limit, rest + limit))
-        if spring:
-            spring_joint = pymunk.DampedRotarySpring(a.body, b.body, rest, 0.0, 0.0)
+        if stiffness > 0:
+            spring_joint = pymunk.DampedRotarySpring(a.body, b.body, rest + bend, 0.0, 0.0)
             self.space.add(spring_joint)
-            self.joint_springs.append(spring_joint)
+            self.joint_springs.append((spring_joint, stiffness))
 
     # ------------------------------------------------------------------
     # Dây
@@ -195,9 +204,9 @@ class Robot:
 
     def update_assist(self, gravity: float) -> None:
         """Gọi trước MỖI bước vật lý (pymunk xoá lực sau mỗi bước)."""
-        stiffness, damping = self.assist * JOINT_STIFFNESS, self.assist * JOINT_DAMPING
-        for spring in self.joint_springs:
-            spring.stiffness, spring.damping = stiffness, damping
+        for spring, share in self.joint_springs:
+            spring.stiffness = self.assist * share * JOINT_STIFFNESS
+            spring.damping = self.assist * share * JOINT_DAMPING
         if self.assist <= 0:
             return
         torso = self.parts["than"].body

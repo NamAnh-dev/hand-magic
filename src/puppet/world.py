@@ -26,7 +26,7 @@ START_X = 130.0
 FLAG_X = 850.0
 MAX_STEPS = 45 * FPS          # 45 giây
 MAX_LIVES = 3
-MAX_CONTROL_SPEED = 450.0     # pixel / giây: tay giật nhanh hơn thì điểm điều khiển vẫn chỉ đi tới đây
+MAX_CONTROL_SPEED = 600.0     # pixel / giây: tay giật nhanh hơn thì điểm điều khiển vẫn chỉ đi tới đây
 
 ROCK_RADIUS = 20.0
 ROCK_MASS = 2.5
@@ -78,7 +78,7 @@ class PuppetWorld:
         self.random = random.Random(seed)
         self.space = pymunk.Space()
         self.space.gravity = (0, -GRAVITY)
-        self.space.damping = 0.35         # mỗi giây chỉ giữ 35% vận tốc: cản lớn, rối không bay vèo
+        self.space.damping = 0.45         # mỗi giây chỉ giữ 45% vận tốc: cản lớn, rối không bay vèo
         self._add_ground_and_walls()
         self.robot = Robot(self.space, START_X, assist=assist)
         self.controls_target = self.robot.rest_controls()
