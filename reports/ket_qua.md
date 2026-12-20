@@ -92,6 +92,33 @@ Cài đặt: {'n_demos': [1, 5, 10, 30, 50], 'train_seeds': [0, 1, 2], 'n_test':
 | giong_nguoi | boc_tham         | thuong     |       830.000 |       0.052 |        0.884 |        0.064 |
 | giong_nguoi | boc_tham         | la         |       464.667 |       0.145 |        0.681 |        0.174 |
 
+## Kiểm chứng 1: giữ nguyên tình huống của 'giong_nguoi', chỉ đổi sang nhãn nhất quán
+
+| nhan      |   so_luot_mau |   so_nhan_nhay |   thuong_qua_man |   la_qua_man |
+|:----------|--------------:|---------------:|-----------------:|-------------:|
+| goc       |            10 |         113.00 |             0.60 |         0.00 |
+| nhat_quan |            10 |         196.00 |             1.00 |         1.00 |
+| goc       |            50 |         557.00 |             0.74 |         0.02 |
+| nhat_quan |            50 |        1115.00 |             1.00 |         1.00 |
+
+## Kiểm chứng 2: ngưỡng nhảy chọn trên màn kiểm định thay argmax (AI học từ 50 lượt 'giong_nguoi')
+
+|   seed |   nguong_chon |   kiem_dinh_qua_man |   kiem_dinh_argmax |   argmax_thuong |   argmax_la |   nguong_thuong |   nguong_la |   p_dung_trung_binh |   ti_le_buoc_p_dung_tren_5pt |
+|-------:|--------------:|--------------------:|-------------------:|----------------:|------------:|----------------:|------------:|--------------------:|-----------------------------:|
+|      0 |         0.500 |               1.000 |              1.000 |           1.000 |       0.030 |           1.000 |       0.030 |               0.000 |                        0.000 |
+|      1 |         0.500 |               1.000 |              1.000 |           0.990 |       0.040 |           0.990 |       0.040 |               0.000 |                        0.000 |
+|      2 |         0.350 |               1.000 |              0.280 |           0.240 |       0.000 |           1.000 |       0.880 |               0.000 |                        0.000 |
+
+Đường cong trên màn ĐO (chỉ để phân tích, không dùng để chọn ngưỡng): % qua màn ở từng ngưỡng.
+
+|   nguong |   ('thuong_qua_man', 0) |   ('thuong_qua_man', 1) |   ('thuong_qua_man', 2) |   ('la_qua_man', 0) |   ('la_qua_man', 1) |   ('la_qua_man', 2) |
+|---------:|------------------------:|------------------------:|------------------------:|--------------------:|--------------------:|--------------------:|
+|      0.1 |                       1 |                    1    |                    1    |                0.08 |                0.03 |                0.57 |
+|      0.2 |                       1 |                    1    |                    1    |                1    |                0.95 |                1    |
+|      0.3 |                       1 |                    1    |                    1    |                0.99 |                1    |                1    |
+|      0.4 |                       1 |                    1    |                    0.96 |                0.83 |                0.99 |                0.33 |
+|      0.5 |                       1 |                    0.99 |                    0.24 |                0.03 |                0.04 |                0    |
+
 ## Màn lạ: đổi từng yếu tố một (% qua màn, trung bình các seed)
 
 | nguoi_choi                 |   thuong_qua_man |   gai_cao_qua_man |   ho_rong_qua_man |   sat_nhau_qua_man |   la_qua_man |

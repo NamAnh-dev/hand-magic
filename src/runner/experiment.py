@@ -414,11 +414,15 @@ def demo_count_table(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def write_report(results: dict[str, pd.DataFrame], settings: dict, folder: Path) -> Path:
-    """Ghi CSV và một file markdown tóm tắt."""
+    """Ghi CSV (số liệu thô) và một file markdown tóm tắt."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, table in results.items():
         table.to_csv(folder / f"{name}.csv", index=False)
+    return write_markdown(results, settings, folder)
 
+
+def write_markdown(results: dict[str, pd.DataFrame], settings: dict, folder: Path) -> Path:
+    """Chỉ ghi ket_qua.md từ các bảng (không đụng tới CSV), dùng khi chỉ sửa cách trình bày."""
     lines = [
         "# Kết quả đo: dạy AI chơi bằng dữ liệu làm mẫu",
         "",
@@ -458,7 +462,7 @@ def write_report(results: dict[str, pd.DataFrame], settings: dict, folder: Path)
         "",
         "## Kiểm chứng 2: ngưỡng nhảy chọn trên màn kiểm định thay argmax (AI học từ 50 lượt 'giong_nguoi')",
         "",
-        results["nguong_nhay"].to_markdown(index=False, floatfmt=".3f"),
+        results["nguong_nhay"].astype({"seed": str}).to_markdown(index=False, floatfmt=".3f"),
         "",
         "Đường cong trên màn ĐO (chỉ để phân tích, không dùng để chọn ngưỡng): % qua màn ở từng ngưỡng.",
         "",

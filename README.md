@@ -6,10 +6,10 @@
 
 **In English:** A 2D physics runner (Pygame + pymunk) you can control with hand gestures (MediaPipe) or the keyboard.
 Every run is recorded as an episode in a simplified LeRobot layout, and a small PyTorch policy is trained with
-behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it, while DAgger does. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
-Python, 72 tests, runs on CPU.
+behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it. Relabeling the same states with consistent labels restores 100%, and a lower jump threshold (0.2–0.3) clears 95–100% of hard levels, so the policy "knows" when to jump but argmax waits too long. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
+Python, 74 tests, runs on CPU.
 
-**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 72 test (71 qua,
+**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 74 test (73 qua,
 1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
 (30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
 
@@ -44,6 +44,14 @@ Những điều đo được:
 - **AI thua vì nhảy muộn, đúng như lý thuyết.** Mỗi lần AI bật nhảy, mình so khoảng cách lúc đó với cửa sổ an toàn.
   AI học từ `giong_nguoi` (chọn bằng argmax) không bao giờ nhảy sớm; 8% số lần nhảy ở màn thường và 52% ở màn lạ là nhảy muộn, quá điểm muộn nhất vẫn còn an toàn.
   AI học từ `chuan` nhảy trong cửa sổ 100% số lần. Bốc thăm thì lệch về cả hai phía (5% sớm, 6% muộn ở màn thường).
+- **Kiểm chứng 1: thủ phạm là nhãn, không phải thiếu tình huống.** Giữ nguyên đúng những tình huống người làm mẫu
+  `giong_nguoi` đã đi qua, chỉ thay nhãn bằng nhãn của người chơi chuẩn: AI lên 100% / 100% (cả 10 và 50 lượt mẫu,
+  cả 3 lần train), so với 60% / 0% và 74% / 2% khi giữ nhãn gốc.
+- **Kiểm chứng 2: AI "biết" lúc cần nhảy, argmax chờ quá lâu.** Xác suất "đứng" của mạng gần như bằng 0, nên argmax
+  đúng là "nhảy khi xác suất nhảy vượt 50%". Nhìn trên màn đo (chỉ để phân tích), hạ ngưỡng xuống 0,2–0,3 thì cả 3 lần
+  train qua 95–100% màn lạ thay vì 0–4%. Nhưng chọn ngưỡng một cách trung thực (trên màn kiểm định, chỉ có màn thường)
+  thì chỉ cứu được lần train hỏng (màn thường 24% → 100%, màn lạ 0% → 88%); hai lần kia đã qua 100% màn kiểm định ở
+  ngưỡng 50% nên không có tín hiệu để hạ. Muốn chọn đúng ngưỡng thì màn kiểm định phải đủ khó.
 - **Bốc thăm theo xác suất thay vì argmax** cho kết quả ổn định hơn (49–64% màn thường ở mọi cỡ dữ liệu; từ 10 lượt
   mẫu trở lên, 3 lần train chỉ chênh nhau vài điểm) nhưng trung bình không tốt hơn, và vẫn kém xa người làm mẫu (98%).
 - **Argmax rất "may rủi":** cùng 50 lượt mẫu `giong_nguoi`, 3 lần train cho 100%, 99% và 24% màn thường. Khi hai hành động
@@ -154,7 +162,7 @@ khoảng 30 ms nhận diện tay), nên rất có thể AI học từ tay sẽ d
 | `src/runner/visuals.py` | Toàn bộ phần vẽ: nền, nhân vật, hiệu ứng, bảng thông tin, màn hình đầu, bảng kết quả. |
 | `src/runner/record_gif.py` | Quay GIF không cần mở cửa sổ, ghép hai AI cùng một màn để so sánh. |
 | `src/gestures.py`, `src/tracker.py` | Từ v1: 21 điểm bàn tay → cử chỉ; bọc MediaPipe. |
-| `tests/` | 72 test pytest, không cần webcam, không mở cửa sổ. |
+| `tests/` | 74 test pytest, không cần webcam, không mở cửa sổ. |
 
 ## An toàn và riêng tư
 

@@ -195,6 +195,8 @@ cùng một tình huống, người làm mẫu có nhiều cách làm đều đ�
   (khoảng 53% so với 98%), vì mạng ước lượng xác suất nhảy ở hai mép cửa sổ chưa chuẩn nên có cả nhảy sớm lẫn muộn.
 - **Action chunking** (ACT, model LeRobot hay dùng): dự đoán cả chuỗi hành động sắp tới một lần, nên "nhảy ở
   bước nào" được quyết định một lần cho cả đoạn, không bị chia nhỏ thành nhiều quyết định độc lập.
+- **Hạ ngưỡng nhảy** (nhảy khi xác suất nhảy ≥ 0,25 thay vì cao nhất): trong thí nghiệm, cách này sửa gần hết lỗi
+  nhảy muộn, nhưng phải chọn ngưỡng trên dữ liệu kiểm định đủ khó (xem mục 17).
 - **Model sinh** (diffusion policy, hỗn hợp Gauss): biểu diễn được nhiều cách làm cùng lúc.
 - **Làm mẫu nhất quán hơn**: với người thật, đây là cách rẻ nhất.
 
@@ -250,7 +252,15 @@ Toàn bộ số nằm trong `reports/ket_qua.md` (sinh lại bằng `python -m s
 5. **DAgger.** So từng vòng của `dagger` với `them_mau` (cùng số màn thêm vào). DAgger tới 100% sớm hơn 1–2 vòng với ít
    bước dữ liệu hơn. Nhưng cả hai cuối cùng đều tới 100%, vì nhãn của người chơi code chuẩn rất nhất quán.
    Bài học chính ở đây là "nhãn nhất quán", còn "dữ liệu ở đúng tình huống AI gặp" chỉ giúp thêm một chút.
-6. **Màn lạ, đổi từng yếu tố.** AI học từ `giong_nguoi` hỏng nặng nhất khi gai cao hơn (cửa sổ nhảy hẹp lại), trong khi
+6. **Kiểm chứng 1 (đổi nhãn).** Cùng các tình huống người làm mẫu `giong_nguoi` đã đi qua, chỉ đổi nhãn sang nhãn
+   nhất quán: 100% / 100% thay vì 74% / 2%. Đây là thí nghiệm "giữ nguyên mọi thứ, chỉ đổi một yếu tố": nó loại trừ
+   giả thuyết "AI kém vì thiếu tình huống" và chỉ ra thủ phạm là nhãn thiếu nhất quán.
+7. **Kiểm chứng 2 (ngưỡng nhảy).** `p_dung_trung_binh` gần 0 nghĩa là argmax đúng là "nhảy khi vượt 50%". Đường cong
+   trên màn đo cho thấy ngưỡng 0,2–0,3 qua gần hết màn lạ: mạng đã "biết" lúc cần nhảy, chỉ là chưa đủ chắc chắn.
+   Nhưng đường cong đó nhìn trên màn đo nên không được dùng để chọn ngưỡng. Chọn trên màn kiểm định (toàn màn thường)
+   thì hai trong ba lần train vẫn chọn 0,5, vì màn thường quá dễ để phân biệt các ngưỡng. Bài học: tập kiểm định phải
+   giống điều kiện mình quan tâm, nếu không nó không chọn được tham số đúng.
+8. **Màn lạ, đổi từng yếu tố.** AI học từ `giong_nguoi` hỏng nặng nhất khi gai cao hơn (cửa sổ nhảy hẹp lại), trong khi
    người làm mẫu của nó hỏng nặng nhất khi vật cản sát nhau. AI và người làm mẫu hỏng ở chỗ khác nhau. Đây là ví dụ cho việc
    AI không học "kỹ năng" của người làm mẫu, mà học một quy tắc khác cho ra hành động giống người làm mẫu trên dữ liệu đã thấy.
 
@@ -273,5 +283,9 @@ Toàn bộ số nằm trong `reports/ket_qua.md` (sinh lại bằng `python -m s
   liên tục; với người thật thì đắt và người khó chấm từng bước khi không tự cầm lái.
 - *Vì sao dữ liệu nhiều hơn lại không giúp?* Khi người làm mẫu không nhất quán, model học đúng xác suất của họ,
   và argmax biến xác suất đó thành một quyết định muộn. Cần đổi cách chọn hành động hoặc làm dữ liệu nhất quán hơn.
+- *Làm sao em biết nguyên nhân là nhãn thiếu nhất quán chứ không phải thiếu dữ liệu?* Em giữ nguyên các tình huống
+  trong dữ liệu, chỉ thay nhãn bằng nhãn nhất quán: AI từ 74% lên 100%. Chỉ đổi đúng một yếu tố thì mới dám nói nhân quả.
+- *Sao không hạ ngưỡng nhảy luôn cho xong?* Hạ ngưỡng sửa được, nhưng ngưỡng phải chọn trên tập kiểm định; tập kiểm
+  định của em toàn màn dễ nên không chọn ra ngưỡng tốt. Chọn theo màn đo là gian lận.
 - *Kết quả này có dùng cho robot thật không?* Ý tưởng thì có (LeRobot, ACT dùng chính các bài học này), nhưng
   đây là mô phỏng 2D với quan sát là 12 con số. Robot thật nhìn bằng camera, có nhiễu và độ trễ.
