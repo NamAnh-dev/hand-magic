@@ -7,11 +7,19 @@
 **In English:** A 2D physics runner (Pygame + pymunk) you can control with hand gestures (MediaPipe) or the keyboard.
 Every run is recorded as an episode in a simplified LeRobot layout, and a small PyTorch policy is trained with
 behavior cloning to play unseen levels. With scripted demonstrations, one consistent demo is enough to clear 100% of unseen levels, but demos with human-like timing noise make the policy jump late (52% of its jumps on harder levels are past the safe window) and going from 10 to 50 demos does not fix it. Relabeling the same states with consistent labels restores 100%, and a lower jump threshold (0.2–0.3) clears 95–100% of hard levels, so the policy "knows" when to jump but argmax waits too long. Results are measured on 100 + 100 unseen levels with 3 training seeds and reproduce exactly.
-Python, 79 tests, runs on CPU, with a Streamlit web demo.
+Python, 100+ tests, runs on CPU, with a Streamlit web demo.
+Part 2 is a browser marionette (Three.js + MediaPipe in a Web Worker): each fingertip pulls strings attached to a Mixamo
+character; rendering went from ~32 to a steady 60 fps after moving hand tracking off the main thread.
 
-**Trạng thái:** phần 1 của v2 xong (20/12/2026). Game, ghi dữ liệu, train và đo đều chạy được. 79 test (78 qua,
+**Trạng thái:** phần 1 của v2 xong (20/12/2026). Phần 2 "robot rối dây 3D" chạy trên trình duyệt
+(xem mục "Phần 2", có link chơi thử). Game, ghi dữ liệu, train và đo đều chạy được. 100 test (gồm cả phần 2;
 1 test cần model MediaPipe tự bỏ qua khi chưa tải), `ruff` sạch. Dữ liệu làm mẫu hiện do người chơi viết bằng code tạo ra; phần làm mẫu bằng tay thật qua webcam
 (30–50 lượt) là bước tiếp theo, hướng dẫn ở mục "Làm mẫu bằng tay thật".
+
+| Phần | Chứng minh điều gì | Ở đâu |
+| --- | --- | --- |
+| **A. Dạy AI bằng tay** (ML) | Thu dữ liệu làm mẫu, behavior cloning, DAgger, đánh giá trên màn chưa thấy với 3 seed | Mục "Kết quả" ngay dưới, `src/runner/` |
+| **B. Robot rối dây 3D** (web thời gian thực, **chưa có phần AI**) | Nhận tay MediaPipe trong Web Worker, giật dây nhân vật 3D, đo hiệu năng trước / sau | Mục "Phần 2", `web/` |
 
 ![AI tự chơi: nhân vật tím đang nhảy, khung bên phải là xác suất thật của mạng nơ-ron cho từng hành động](reports/anh_game.png)
 
@@ -23,6 +31,10 @@ lúc nhảy muộn, AI học được "trung bình" của họ và nhảy muộn
 ![Hai AI chơi cùng một màn: trên học từ người làm mẫu nhất quán và qua màn, dưới học từ người làm mẫu lúc sớm lúc muộn và chạm gai](reports/so_sanh.gif)
 
 Mỗi AI được đo trên 100 màn "thường" và 100 màn "lạ" chưa thấy bao giờ, 3 lần train với seed khác nhau.
+**Màn thường:** cùng bộ sinh màn với lúc làm mẫu nhưng seed khác hẳn (seed 5000+, màn làm mẫu là 1000+), tức bố cục
+vật cản mới nhưng kích thước trong cùng khoảng. **Màn lạ:** kích thước nằm phần lớn **ngoài** khoảng lúc học (gai cao
+50–65 so với 20–55 pixel, hố rộng 100–125 so với 50–110, vật cản sát nhau hơn), để đo tổng quát hoá ra ngoài phân
+phối chứ không chỉ "nhớ quy luật sinh màn" (`src/runner/level.py`).
 Số trong ngoặc là thấp nhất – cao nhất qua 3 lần.
 
 | Người làm mẫu (bằng code) | Tự họ qua màn (thường / lạ) | AI học từ 1 lượt | 5 lượt | 10 lượt | 30 lượt | 50 lượt |
@@ -206,6 +218,88 @@ hành động và kết quả, không có ảnh. Thư mục `data/` không đư�
 2. Thử action chunking: dự đoán cả đoạn hành động sắp tới, xem có sửa được lỗi "nhảy muộn" khi dữ liệu thiếu nhất quán.
 3. Thử HG-DAgger với người thật: AI chơi, người giơ tay cầm lái lại khi thấy AI sắp hỏng, chỉ ghi đoạn người sửa.
 4. Quay GIF người chơi bằng tay thật qua webcam (GIF hiện tại là AI chơi, quay bằng `record_gif.py`).
+
+## Phần 2: robot rối dây 3D trên trình duyệt (Three.js + MediaPipe)
+
+**Chơi thử:** https://namanh-dev.github.io/hand-magic/ (cần webcam; không có webcam thì chuột thay bàn tay).
+
+![Bàn tay thật trước webcam (video thử), 5 đầu ngón nối dây tới robot; nắm tay thì robot dang tay "HEAVY LIFTING"](reports/robot_3d_tay_that.gif)
+
+Ý tưởng lấy từ một video TikTok về "múa rối dây bằng ngón tay": **bàn tay bạn là người giật dây, robot là con rối.**
+Mỗi đầu ngón tay (MediaPipe nhận 21 điểm bàn tay) nối dây tới 2 điểm trên robot; gập ngón nào thì dây ngón đó kéo
+chi tương ứng lên, liên tục và mượt:
+
+| Ngón gập | Robot | | Cử chỉ | Robot |
+| --- | --- | --- | --- | --- |
+| Cái | Tay phải giơ ngang | | Nghiêng bàn tay trái / phải | Đi, nghiêng nhiều thì chạy |
+| Trỏ / áp út | Gối phải / trái nâng | | Xoè tay, hất lên | Nhảy |
+| Giữa | Ngực ngửa, đầu ngẩng | | Chữ V, hất lên | Lộn sau |
+| Út | Tay trái giơ ngang | | Một ngón, hất lên | Xoay người đá |
+| Cả 5 (nắm tay) | Dang tay "HEAVY LIFTING" | | Chụm cái + trỏ / giữ ngón cái | Đấm / like |
+
+![Gập từng ngón: tay phải, tay trái, gối phải, gối trái, ngực, rồi cả 5 ngón](reports/giat_day.gif)
+
+### Làm mượt: đo trước, sửa sau
+
+Mình tự kiểm tra bằng **webcam giả**: trình duyệt Edge phát một video bàn tay thật (Pexels, RDNE Stock project) thay cho
+webcam, app chạy y như với người thật (`web/tools/thu_webcam_gia.py`). Số đo trên laptop phát triển (GPU tích hợp):
+
+| | Ban đầu | Sau khi sửa |
+| --- | --- | --- |
+| Khung hình / giây (vẽ) | ~32 | **60** |
+| Khung chậm (p95) | 39 ms | **17 ms** |
+| MediaPipe nhận tay | 30 ms / lần, **trên luồng vẽ** | ~60 ms / lần, **ở Web Worker** (không chặn phần vẽ) |
+| Độ rung đầu dây (gia tốc trung bình mỗi khung) | 1,3–1,8 px | 0,9–1,4 px |
+| Tỉ lệ khung thấy tay | 98% | 97% |
+
+Những gì đã làm, theo thứ tự tác động (có rà soát cùng ChatGPT):
+
+1. **MediaPipe chạy ở Web Worker** (`web/js/hand_worker.js`). Trên luồng chính mỗi lần nhận tay chặn phần vẽ ~30 ms nên
+   app chỉ còn ~32 khung/giây. Bẫy gặp phải: bản `.mjs` của thư viện không nạp được trong module worker, bản `.cjs` thì CDN
+   gửi sai kiểu nội dung nên phải tải về rồi nạp qua Blob. Worker lỗi thì app tự quay về chạy trên luồng chính.
+2. **Đoán vị trí tay giữa hai lần nhận tay** (ngoại suy theo vận tốc, có giới hạn) rồi làm mượt vị trí hiển thị:
+   nhận tay ~14 lần/giây nhưng dây vẽ 60 lần/giây (`web/js/motion.js`).
+3. **Hai bộ lọc One Euro riêng**: lọc mạnh cho dây (ít rung), lọc nhẹ cho cử chỉ (ít trễ). Hất tay có trễ kích hoạt
+   (hysteresis) để một cú hất dài không bị đếm hai lần.
+4. **Động tác ngắn và nghe lời**: cắt clip Mixamo còn phần chính (~1 giây), lệnh mới được ngắt động tác cũ theo độ ưu
+   tiên, đi lại không bao giờ bị khoá.
+5. **Mốc "tay thẳng" riêng cho từng người**: bàn tay giơ tự nhiên thường hơi nghiêng, so với phương thẳng đứng tuyệt đối thì
+   robot cứ tự trôi về một phía; app lấy mốc lúc tay mới xuất hiện và tự chỉnh dần khi tay để yên.
+
+### Chạy trên máy
+
+```bash
+python web/tools/chay_web.py        # rồi mở http://localhost:8506 bằng Chrome / Edge, cho phép camera
+node --test web/tests/*.test.mjs    # 34 test các hàm tính toán (cử chỉ, độ gập ngón, đoán vị trí tay, ngắt động tác)
+```
+
+Phím: ← → đi (Shift chạy), Space nhảy, F / B lộn sau / trước, R xoay, J đấm, T like, W vẫy, D nhảy múa, G bị nhấc
+bổng, 1–5 đổi màu, H hướng dẫn, **P bảng đo hiệu năng**. Thêm `?luong=chinh` vào địa chỉ để chạy MediaPipe trên luồng
+chính (so sánh), `?mode=chuot` để dùng chuột.
+
+### Cấu trúc bản web
+
+| File | Làm gì |
+| --- | --- |
+| `web/js/main.js` | Vòng lặp mỗi khung: bàn tay → lệnh → robot → vẽ cảnh, dây, HUD; bảng đo (phím P). |
+| `web/js/gestures.js` | Hàm thuần: hình dạng tay, độ gập từng ngón, độ nghiêng + mốc tay thẳng, hất tay, lọc One Euro. |
+| `web/js/motion.js` | Hàm thuần: đoán vị trí tay, làm mượt hiển thị, ngắt / chờ động tác, đo p50 / p95. |
+| `web/js/hand.js`, `hand_worker.js` | Webcam + MediaPipe (Worker, có dự phòng luồng chính); chuột giả làm bàn tay. |
+| `web/js/robot.js` | Trộn clip đứng / đi / chạy theo tốc độ, động tác một lần, giật dây cộng góc lên xương. |
+| `web/js/nhan_vat.js` | Tải nhân vật + 12 động tác Mixamo, cắt clip, 5 bảng màu (shader đường ghép phát sáng). |
+| `web/js/strings.js`, `hud.js` | Vẽ dây; thẻ AGENT, terminal, glitch. |
+| `web/tests/` | Test Node (`node --test`), không cần trình duyệt. |
+| `web/tools/` | Chạy server, quay GIF, so sánh kiểu, tự kiểm tra bằng webcam giả. |
+
+Giới hạn: chưa đo với người dùng thật ngoài một video thử; độ gập ngón và ngưỡng cử chỉ chỉnh trên video đó và tay giả;
+máy yếu hơn có thể nhận tay chậm hơn 14 lần/giây (bảng đo phím P sẽ cho thấy). Chưa có phần AI học giật dây.
+
+**Nguồn:** nhân vật và động tác từ [Mixamo](https://www.mixamo.com) (Adobe), dùng trong app theo điều khoản của Mixamo,
+không phát tán lại như tài nguyên riêng; [Three.js](https://threejs.org) (MIT); MediaPipe Tasks Vision (Apache 2.0);
+video tay dùng để kiểm tra từ Pexels (không đưa vào repo).
+
+Bản thử 2D trước đó (pymunk, robot ghép hình vẽ, `src/puppet/`) vẫn còn trong repo:
+`python -m src.puppet.game --control tay`. Thiết kế ban đầu ở `study_vi/ROBOT_ROI.md`.
 
 ## Phần 1: app hạt sáng bằng cử chỉ tay (v1)
 

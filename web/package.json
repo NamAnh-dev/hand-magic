@@ -1,0 +1,6 @@
+{
+  "name": "hand-magic-web",
+  "private": true,
+  "description": "Bản web 3D: robot rối dây. File này chỉ để Node hiểu các file .js là ES module khi chạy test.",
+  "type": "module"
+}
