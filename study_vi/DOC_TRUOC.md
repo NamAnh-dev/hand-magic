@@ -1,5 +1,137 @@
 # Đọc trước – Hand Magic
 
+## Bản đồ học (đọc phần này trước tiên)
+
+Thời lượng gợi ý: **1 tuần** (tuần 6 của `LO_TRINH_HOC.md`). Project có 3 tài liệu, đọc theo thứ tự:
+
+| Thứ tự | Tài liệu | Nội dung | Thời gian |
+| --- | --- | --- | --- |
+| 1 | File này, **Phần A** (mục 1–7) | App cử chỉ tay v1: 21 điểm bàn tay, luật nhận cử chỉ, hạt sáng, đo độ chính xác | 1 buổi |
+| 2 | File này, **Phần B** (mục 8–19) | **Lõi AI cho CV:** game vật lý, dữ liệu làm mẫu, behavior cloning, lỗi tích luỹ, DAgger, cách đọc `reports/ket_qua.md` | 3 buổi |
+| 3 | `ROBOT_ROI.md` | Robot rối dây trong pymunk (phần 2, bản Python) | 1 buổi |
+| 4 | `WEB_3D.md` | Bản web 3D (JavaScript): Web Worker, lọc One Euro, giật dây, đo hiệu năng | 1 buổi (tuỳ chọn cho DS / AI) |
+
+**Mục tiêu khi học xong:** không nhìn code, bạn giải thích được (1) behavior cloning thực chất là phân loại có giám sát,
+(2) vì sao độ chính xác 98% từng bước vẫn qua màn 2%, (3) vì sao **1 lượt mẫu nhất quán thắng 50 lượt mẫu lúc sớm lúc
+muộn**, (4) lỗi tích luỹ (compounding error) và DAgger sửa nó thế nào.
+
+### Role và kỹ năng project chứng minh
+
+| Role | Kỹ năng | Ở đâu |
+| --- | --- | --- |
+| **ML Engineer** (chính) | PyTorch: tự train mạng nhỏ, lưu / nạp model, đánh giá có seed, reproducible | `src/runner/policy.py`, `experiment.py` |
+| ML / Robotics | Imitation learning (behavior cloning, DAgger), dữ liệu kiểu LeRobot | `src/runner/episodes.py`, `policy.py` |
+| Data Scientist | Thiết kế thí nghiệm có kiểm soát (cô lập nguyên nhân bằng đổi nhãn), phân tích lỗi theo thời điểm | `experiment.py`, `reports/*.csv` |
+| Computer Vision | MediaPipe hand landmarks, cử chỉ bằng hình học, luồng riêng cho webcam | `src/gestures.py`, `tracker.py`, `runner/hand_input.py` |
+| Frontend (phụ) | Three.js, Web Worker, lọc rung, tự kiểm tra bằng webcam giả | `web/` |
+
+### Kiến thức nền cần học (theo thứ tự)
+
+1. **Toạ độ ảnh, vector, khoảng cách, góc** giữa các điểm (đủ để hiểu cử chỉ từ 21 điểm bàn tay).
+2. **MediaPipe Hand Landmarker** trả về gì (đọc trang Google AI Edge "Hand landmarks detection").
+3. **Vật lý 2D cơ bản:** vận tốc, gia tốc, trọng lực; pymunk (body, shape, constraint).
+4. **Mạng nơ-ron MLP + softmax + cross-entropy** trong PyTorch: `nn.Module`, `optimizer.step()`, vòng lặp train.
+   (PyTorch tutorial "Learn the Basics"; 3Blue1Brown "Neural networks" chương 1–3)
+5. **Supervised learning vs imitation learning vs reinforcement learning** — khác nhau ở đâu.
+6. **Behavior cloning**, **distribution shift / compounding error**, **DAgger** (bài giảng CS285 Berkeley, lecture 2,
+   phần đầu; hoặc bài gốc Ross et al. 2011, chỉ cần đọc phần giới thiệu).
+7. **argmax vs bốc thăm (sampling)** từ phân phối xác suất; ngưỡng quyết định.
+8. **Thí nghiệm có seed:** vì sao chạy 3 seed, báo cáo trung bình và thấp nhất–cao nhất.
+
+### Bảng file (tất cả file code, theo nhóm)
+
+**v1 – app cử chỉ tay (Phần A):**
+
+| File | Làm gì | Test bảo vệ |
+| --- | --- | --- |
+| `src/tracker.py` | Bọc MediaPipe: ảnh → 21 điểm mỗi bàn tay (tự tải model ~8 MB lần đầu) | `test_tracker_runs_on_blank_frame` |
+| `src/gestures.py` | Luật hình học: đếm ngón duỗi, phân loại xoè / chỉ / nắm / chụm | `test_classify_gesture`, `test_hand_far_from_camera_gives_same_result`, `test_pinch_detection` |
+| `src/particles.py` | Hệ thống hạt sáng (vị trí, vận tốc, tuổi thọ) | `test_particle_limit`, `test_attract_and_explode` |
+| `src/evaluation.py` | Đo độ chính xác cử chỉ trên người thật (màn hình yêu cầu, người làm theo) | `test_accuracy_by_person_and_confusion`, `test_participant_name_cannot_escape_results_folder` |
+| `src/report.py` | Gộp kết quả đo của nhiều người trong `results/` | `test_report_prints_summary` |
+| `src/app.py` | Vòng lặp webcam: nhận tay → cử chỉ → hiệu ứng | `test_process_frame_with_fake_hands` |
+
+**v2 – "Dạy AI bằng tay" (Phần B, lõi cho CV):**
+
+| File | Làm gì | Test bảo vệ |
+| --- | --- | --- |
+| `src/runner/level.py` | Sinh màn chơi (gai, hố) theo seed; màn "thường" và màn "lạ" | `test_same_seed_gives_same_level`, `test_obstacles_follow_the_ranges_and_do_not_overlap` |
+| `src/runner/world.py` | Thế giới vật lý pymunk, **quan sát 12 số**, cửa sổ nhảy an toàn; không vẽ gì (chạy nhanh khi train) | `test_observation_has_twelve_numbers_and_sees_the_next_obstacle`, `test_jump_only_works_from_the_ground`, `test_jump_window_is_not_empty_for_every_obstacle` |
+| `src/runner/controls.py` | Phím / cử chỉ → hành động (đứng, chạy, nhảy) | `test_gestures_map_to_actions`, `test_keys_map_to_actions` |
+| `src/runner/demo_player.py` | Người làm mẫu bằng code: kiểu "chuẩn", "hơi lệch", "giống người" (lúc sớm lúc muộn) | `test_clean_scripted_player_passes_every_level`, `test_noisy_player_jumps_at_different_moments` |
+| `src/runner/episodes.py` | Ghi mỗi lượt chơi thành episode kiểu LeRobot; đổi sang mảng để train | `test_save_and_load_keeps_everything`, `test_episodes_to_arrays_shapes` |
+| `src/runner/make_demos.py` | Cho người chơi code chơi nhiều lượt, **chỉ giữ lượt thành công** | `test_make_demos_keeps_only_successful_runs` |
+| `src/runner/policy.py` | **Behavior cloning:** MLP nhỏ, train cross-entropy; argmax / bốc thăm / ngưỡng; DAgger | `test_always_run_already_has_high_accuracy`, `test_trained_model_copies_the_demos_and_plays`, `test_threshold_rule_jumps_earlier_than_argmax`, `test_dagger_round_labels_states_the_ai_visits` |
+| `src/runner/train.py` | Train từ một bộ demo rồi đo luôn | – |
+| `src/runner/experiment.py` | **Toàn bộ thí nghiệm** (~30 phút CPU): số lượt mẫu, màn lạ, kiểu người làm mẫu, đổi nhãn, ngưỡng, DAgger → `reports/` | `test_tiny_experiment_writes_a_report`, `test_jump_timer_flags_a_late_jump`, `test_relabeled_demos_keep_the_same_situations_but_consistent_labels` |
+| `src/runner/hand_input.py` | Đọc cử chỉ webcam ở **luồng riêng** (MediaPipe ~30 ms/khung, không chặn game) | – (cần webcam) |
+| `src/runner/game.py`, `visuals.py` | Cửa sổ Pygame và phần vẽ (chỉ đọc trạng thái, không sửa) | `test_renderer_draws_every_screen_without_a_window` |
+| `src/runner/replay.py` | Cho AI chơi một màn, ghi "AI nghĩ gì" từng bước (cho app web) | `test_replay_returns_a_gif_and_one_row_per_step` |
+| `src/runner/record_gif.py` | Quay GIF không cần mở cửa sổ (ảnh trong README) | – (công cụ) |
+| `app/streamlit_app.py` | App web: chọn người làm mẫu, dạy AI vài giây, xem AI chơi + xác suất | `test_app_has_three_tabs`, `test_teach_tab_shows_accuracy_and_pass_rates` |
+
+**Phần 2 – robot rối dây (đọc `ROBOT_ROI.md`):** `src/puppet/robot.py` (thân robot + 5 dây trong pymunk),
+`controls.py` (bàn tay → 5 điểm điều khiển), `world.py` (thử thách tới cờ, né đá), `hand_points.py` (vị trí từng đầu
+ngón, luồng riêng), `episodes.py`, `make_demos.py`, `robot_art.py` (ghép hình vẽ vào khung vật lý), `visuals.py`,
+`hud.py` (thẻ AGENT, khung log), `game.py`, `record_gif.py`. Test: `tests/test_puppet.py` (24 test, ví dụ
+`test_slack_strings_robot_collapses_without_assist_but_stands_with_assist`, `test_strings_only_pull_and_never_stretch_much`).
+
+**Bản web 3D (đọc `WEB_3D.md`):** `web/js/main.js` (vòng lặp), `hand.js` + `hand_worker.js` (MediaPipe ở Web Worker),
+`gestures.js` (độ gập ngón, mốc tay thẳng, lọc One Euro), `motion.js` (đoán vị trí giữa hai lần đo, làm mượt),
+`robot.js` + `nhan_vat.js` (nhân vật Mixamo, trộn clip), `strings.js` (vẽ dây), `hud.js`. Công cụ trong `web/tools/`:
+`chay_web.py` (server không cache), `thu_webcam_gia.py` (tự kiểm tra bằng video bàn tay thật làm webcam giả),
+`quay_gif.py` / `quay_giat_day.py` (quay GIF bằng Playwright), `so_sanh_kieu.py` (ảnh so sánh 3 kiểu nhân vật).
+Test: `node --test web/tests/*.test.mjs` (34 test).
+
+### Chạy lại từ đầu
+
+```powershell
+cd hand-magic   # thu muc da clone
+python -m venv venv; .\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m pytest -q                                  # 103 test Python
+python -m src.runner.experiment --quick              # thử nhanh vài giây, không ghi đè reports/
+python -m src.runner.experiment                      # toàn bộ thí nghiệm, ~30 phút CPU, ghi reports/
+python -m src.runner.make_demos --style chuan --count 10
+python -m src.runner.train --demos data/demos/code_chuan --out models/ai_chuan.pt
+python -m src.runner.game --control ai --model models/ai_chuan.pt
+python -m src.runner.game --control tay              # chơi bằng cử chỉ tay qua webcam
+python -m streamlit run app/streamlit_app.py
+python web/tools/chay_web.py                         # bản web 3D, mở http://localhost:8506
+```
+
+Bản web 3D đang chạy công khai: https://namanh-dev.github.io/hand-magic/
+
+### Giới hạn (nói thẳng khi phỏng vấn)
+
+- Dữ liệu làm mẫu của v2 do **người chơi bằng code** tạo (có mô phỏng "giống người"), **chưa có người thật** làm mẫu qua webcam.
+- Là mô phỏng 2D với **12 số quan sát**, không phải robot thật, không học từ ảnh.
+- v1 chưa đo độ chính xác cử chỉ trên đủ nhiều người thật.
+- Ngưỡng 0,2–0,3 nhìn trên màn đo; ngưỡng chọn trung thực trên màn kiểm định chỉ cứu 1/3 lần train.
+- Bản web 3D chưa có phần AI; mới tự kiểm tra bằng một video bàn tay thật làm webcam giả.
+
+### Dòng CV mẫu (tiếng Anh)
+
+> **Hand Magic v2 – teaching an AI to play by hand demonstrations** (PyTorch, behavior cloning, DAgger, pymunk, MediaPipe, Streamlit)
+> - Built a 2D physics runner controlled by hand gestures (MediaPipe), recorded every run as a LeRobot-style episode
+>   dataset and trained an MLP policy by behavior cloning; evaluated on 100 + 100 unseen levels with 3 seeds.
+> - Showed demonstration consistency matters more than quantity: 1 consistent demo cleared 100% of unseen levels, while
+>   50 demos with human-like timing noise reached only 74% / 2% despite 98% per-step accuracy; relabeling the same states
+>   with consistent labels restored 100%, isolating multimodal labels as the cause.
+> - Traced failures to late jumps (52% of jumps on hard levels past the safe window); a 0.2–0.3 threshold cleared
+>   95–100% of hard levels. DAgger reached 100% / 100% in 2 rounds vs 3 for a matched-data control. 79 tests, CI.
+
+### Tự kiểm tra trước khi sang ViScamBench
+
+- ☐ Giải thích được 12 số quan sát và 3 hành động; vì sao "luôn chạy" đã có độ chính xác 98%.
+- ☐ Đọc được bảng "Số lượt làm mẫu so với % qua màn" và giải thích hàng `giong_nguoi`.
+- ☐ Giải thích được thí nghiệm đổi nhãn chứng minh nguyên nhân là nhãn thiếu nhất quán (không phải thiếu dữ liệu).
+- ☐ Giải thích được công thức lỗi tích luỹ p^k và DAgger bằng lời.
+- ☐ Làm xong bài tập ở mục 18; trả lời trôi các câu ở mục 19.
+- ☐ Nói pitch 30 giây bằng tiếng Anh.
+
+---
+
 File này có hai phần:
 
 - **Phần A** (mục 1–7): app cử chỉ tay v1. Đọc trước vì phần B dùng lại cử chỉ tay.
