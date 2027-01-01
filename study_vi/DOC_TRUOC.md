@@ -86,7 +86,7 @@ Test: `node --test web/tests/*.test.mjs` (34 test).
 ### Chạy lại từ đầu
 
 ```powershell
-cd D:\Kaggle\Project\hand-magic
+cd hand-magic   # thu muc da clone
 python -m venv venv; .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python -m pytest -q                                  # 103 test Python
